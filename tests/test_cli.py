@@ -236,7 +236,7 @@ def test_group_and_detailed_reach_the_renderer(capsys):
     )
 
     assert out.startswith("create  +5\n")
-    assert 'name = "b.example"' in out
+    assert "name = b.example" in out
 
 
 # --- output changes in the tree (#36) ---------------------------------------

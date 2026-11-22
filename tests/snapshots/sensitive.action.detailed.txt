@@ -10,7 +10,7 @@ update  ~3 outputs=1
     ├── terraform_data.in_list
     │   ├── input
     │   │   └── -
-    │   │       ├── name = "first"  (changed)
+    │   │       ├── name = first  (changed)
     │   │       └── token = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.in_map

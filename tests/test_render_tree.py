@@ -274,10 +274,10 @@ def test_detailed_view_shows_no_empty_or_unknown_value(tool):
     lines = created.splitlines()
 
     # Positive control: the known value is there, under the create.
-    assert any('known = "visible"' in line for line in lines)
+    assert any("known = visible" in line for line in lines)
 
     for line in lines:
-        assert not line.endswith(("= ''", '= ""', "= []", "= {}", "= null"))
+        assert not line.endswith(("= ''", '= ""', "= ", "= []", "= {}", "= null"))
         assert "known after apply" not in line
 
     names = [line.split("── ", 1)[-1].split(" = ")[0] for line in lines]

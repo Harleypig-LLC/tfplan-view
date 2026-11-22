@@ -1,19 +1,19 @@
 empty_unknown  +3 ~2 outputs=2
 ├── local_file.empty_content  (create)
-│   ├── directory_permission = "0777"
-│   ├── file_permission = "0777"
-│   └── filename = "./empty.txt"
+│   ├── directory_permission = 0777
+│   ├── file_permission = 0777
+│   └── filename = ./empty.txt
 ├── random_id.pending  (create)
 │   └── byte_length = 4
 ├── terraform_data.becomes_unknown  (update)
-│   ├── input = "known-before" → (known after apply)
-│   └── output = "known-before" → (known after apply)
+│   ├── input = known-before → (known after apply)
+│   └── output = known-before → (known after apply)
 ├── terraform_data.created  (create)
 │   └── input
-│       └── known = "visible"
+│       └── known = visible
 ├── terraform_data.empties_updated  (update)
 │   ├── input
-│   │   └── known = "v1" → "v2"
+│   │   └── known = v1 → v2
 │   └── output = (known after apply)  (was set)
 └── outputs
     ├── empty_out  (create)

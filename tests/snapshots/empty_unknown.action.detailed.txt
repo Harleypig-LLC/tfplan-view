@@ -1,25 +1,25 @@
 create  +3 outputs=2
 └── empty_unknown  +3 outputs=2
     ├── local_file.empty_content
-    │   ├── directory_permission = "0777"
-    │   ├── file_permission = "0777"
-    │   └── filename = "./empty.txt"
+    │   ├── directory_permission = 0777
+    │   ├── file_permission = 0777
+    │   └── filename = ./empty.txt
     ├── random_id.pending
     │   └── byte_length = 4
     ├── terraform_data.created
     │   └── input
-    │       └── known = "visible"
+    │       └── known = visible
     └── outputs
         ├── empty_out
         └── unknown_out
 update  ~2
 └── empty_unknown  ~2
     ├── terraform_data.becomes_unknown
-    │   ├── input = "known-before" → (known after apply)
-    │   └── output = "known-before" → (known after apply)
+    │   ├── input = known-before → (known after apply)
+    │   └── output = known-before → (known after apply)
     └── terraform_data.empties_updated
         ├── input
-        │   └── known = "v1" → "v2"
+        │   └── known = v1 → v2
         └── output = (known after apply)  (was set)
 
 Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean

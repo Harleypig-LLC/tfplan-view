@@ -161,9 +161,15 @@ def instance_key_text(key: str) -> str:
 
 
 def _bare_text(text: str) -> str:
-    """Plan text bare, or quoted where bare it would pass for the element
-    marker or a mask."""
-    if text == ELEMENT or text.startswith("<masked"):
+    """Plan text bare, or quoted where bare it would read as the tree's own
+    text: the element marker, a mask, the unknown marker, or text whose
+    leading or trailing whitespace would not show."""
+    if (
+        text in (ELEMENT, UNKNOWN)
+        or text.startswith("<masked")
+        or text[:1].isspace()
+        or text[-1:].isspace()
+    ):
         return quoted(text)
 
     return printable(text)
@@ -279,12 +285,13 @@ def rolled_up(
 
 
 def value_text(value: Any) -> str:
-    """A scalar: a mask bare, as its own marker; plan strings quoted."""
+    """A scalar: a mask bare, as its own marker; a plan string bare unless
+    it would read as the tree's own text (:func:`_bare_text`)."""
     if isinstance(value, Masked):
         return str(value)
 
     if isinstance(value, str):
-        return quoted(value)
+        return _bare_text(value)
 
     return json.dumps(value)
 

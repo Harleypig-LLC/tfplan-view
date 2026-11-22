@@ -1,30 +1,30 @@
 every_action  +1 ~1 -/+3 -1 move=1
 ├── local_file.replaced_file  (replace)
 │   ├── content = "first\n" → "second\n"  (forces replacement)
-│   ├── content_base64sha256 = "tkDoQLGdN4Zgsy+1GuGNZ9zLSoWWop571ywbKuWSj0E=" → (known after apply)
-│   ├── content_base64sha512 = "OVeJbD1K/XrVWf3hKa09wToHMstqsEr8F3MGC3Ytvn46667M/qEHLlvozvf4QN9um8IBJA/cDtfL/NsgQBJj4g==" → (known after apply)
-│   ├── content_md5 = "eb260e9ae827821beceeed4104f0ad89" → (known after apply)
-│   ├── content_sha1 = "271ac93c44ac198d92e706c6d6f1d84aefcfa337" → (known after apply)
-│   ├── content_sha256 = "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41" → (known after apply)
-│   ├── content_sha512 = "3957896c3d4afd7ad559fde129ad3dc13a0732cb6ab04afc1773060b762dbe7e3aebaeccfea1072e5be8cef7f840df6e9bc201240fdc0ed7cbfcdb20401263e2" → (known after apply)
-│   └── id = "271ac93c44ac198d92e706c6d6f1d84aefcfa337" → (known after apply)
+│   ├── content_base64sha256 = tkDoQLGdN4Zgsy+1GuGNZ9zLSoWWop571ywbKuWSj0E= → (known after apply)
+│   ├── content_base64sha512 = OVeJbD1K/XrVWf3hKa09wToHMstqsEr8F3MGC3Ytvn46667M/qEHLlvozvf4QN9um8IBJA/cDtfL/NsgQBJj4g== → (known after apply)
+│   ├── content_md5 = eb260e9ae827821beceeed4104f0ad89 → (known after apply)
+│   ├── content_sha1 = 271ac93c44ac198d92e706c6d6f1d84aefcfa337 → (known after apply)
+│   ├── content_sha256 = b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41 → (known after apply)
+│   ├── content_sha512 = 3957896c3d4afd7ad559fde129ad3dc13a0732cb6ab04afc1773060b762dbe7e3aebaeccfea1072e5be8cef7f840df6e9bc201240fdc0ed7cbfcdb20401263e2 → (known after apply)
+│   └── id = 271ac93c44ac198d92e706c6d6f1d84aefcfa337 → (known after apply)
 ├── terraform_data.created  (create)
-│   └── input = "new"
+│   └── input = new
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.renamed_new  (move, from terraform_data.renamed_old)
-│   ├── id = "00000000-0000-4000-8000-000000000001"
-│   ├── input = "moved"
-│   └── output = "moved"
+│   ├── id = 00000000-0000-4000-8000-000000000001
+│   ├── input = moved
+│   └── output = moved
 ├── terraform_data.replaced  (replace)
-│   ├── id = "00000000-0000-4000-8000-000000000005" → (known after apply)
-│   ├── output = "kept" → (known after apply)
-│   └── triggers_replace = "r1" → "r2"  (forces replacement)
+│   ├── id = 00000000-0000-4000-8000-000000000005 → (known after apply)
+│   ├── output = kept → (known after apply)
+│   └── triggers_replace = r1 → r2  (forces replacement)
 ├── terraform_data.replaced_cbd  (replace, new one first)
-│   ├── id = "00000000-0000-4000-8000-000000000006" → (known after apply)
-│   ├── output = "kept" → (known after apply)
-│   └── triggers_replace = "r1" → "r2"  (forces replacement)
+│   ├── id = 00000000-0000-4000-8000-000000000006 → (known after apply)
+│   ├── output = kept → (known after apply)
+│   └── triggers_replace = r1 → r2  (forces replacement)
 └── terraform_data.updated  (update)
-    ├── input = "v1" → "v2"
-    └── output = "v1" → (known after apply)
+    ├── input = v1 → v2
+    └── output = v1 → (known after apply)
 
 Summary: 0 failed; 1 with changes (+1 ~1 -/+3 -1 move=1); 0 clean

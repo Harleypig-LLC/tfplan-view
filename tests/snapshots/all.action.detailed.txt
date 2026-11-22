@@ -1,31 +1,31 @@
 create  +17 outputs=5
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
-│   │   ├── directory_permission = "0777"
-│   │   ├── file_permission = "0777"
-│   │   └── filename = "./empty.txt"
+│   │   ├── directory_permission = 0777
+│   │   ├── file_permission = 0777
+│   │   └── filename = ./empty.txt
 │   ├── random_id.pending
 │   │   └── byte_length = 4
 │   ├── terraform_data.created
 │   │   └── input
-│   │       └── known = "visible"
+│   │       └── known = visible
 │   └── outputs
 │       ├── empty_out
 │       └── unknown_out
 ├── every_action  +1
 │   └── terraform_data.created
-│       └── input = "new"
+│       └── input = new
 ├── list_growth  +1
 │   └── terraform_data.zones
 │       └── harleydev.com
 │           └── input
-│               ├── peer = "harleypig.dev"
-│               └── zone = "harleydev.com"
+│               ├── peer = harleypig.dev
+│               └── zone = harleydev.com
 ├── modules  +5
 │   └── hosts
 │       └── b.example
 │           ├── boot_disk
-│           │   └── input = "b.example-boot"
+│           │   └── input = b.example-boot
 │           ├── disks
 │           │   ├── -
 │           │   │   └── input
@@ -36,34 +36,34 @@ create  +17 outputs=5
 │           │           ├── index = 1
 │           │           └── size = 10
 │           ├── firewall
-│           │   └── input = "b.example-fw"
+│           │   └── input = b.example-fw
 │           └── instance
 │               └── input
-│                   ├── name = "b.example"
+│                   ├── name = b.example
 │                   └── tags
-│                       └── "web"
+│                       └── web
 ├── ordinary  +3 outputs=2
 │   ├── modules
 │   │   ├── a.example
 │   │   │   └── input
-│   │   │       ├── host = "a.example"
+│   │   │       ├── host = a.example
 │   │   │       └── settings = <masked new data>
 │   │   └── b.example
 │   │       └── input
-│   │           ├── host = "b.example"
+│   │           ├── host = b.example
 │   │           └── settings = <masked new data>
 │   ├── terraform_data.copy
 │   │   └── input
-│   │       ├── plain = "terraform_data-modules-example"
+│   │       ├── plain = terraform_data-modules-example
 │   │       └── url = <masked new data>
 │   └── outputs
 │       ├── hosts
-│       │   ├── "a.example" = "a.example"
-│       │   └── "b.example" = "b.example"
+│       │   ├── "a.example" = a.example
+│       │   └── "b.example" = b.example
 │       └── modules
 │           └── -
-│               ├── "a.example"
-│               └── "b.example"
+│               ├── a.example
+│               └── b.example
 ├── sensitive  +1
 │   └── terraform_data.created
 │       └── input
@@ -74,43 +74,43 @@ create  +17 outputs=5
     ├── hosts
     │   ├── a.example
     │   │   └── input
-    │   │       ├── label = "a.example"
+    │   │       ├── label = a.example
     │   │       ├── password = <masked new data>
-    │   │       └── user = "admin"
+    │   │       └── user = admin
     │   └── b.example
     │       └── input
-    │           ├── label = "b.example"
+    │           ├── label = b.example
     │           ├── password = <masked new data>
-    │           └── user = "admin"
+    │           └── user = admin
     ├── terraform_data.accounts
     │   └── input
     │       ├── authorized_users
-    │       │   ├── "admin"
-    │       │   └── "deploy"
+    │       │   ├── admin
+    │       │   └── deploy
     │       ├── login = <masked new data>
     │       └── sizes
-    │           ├── "g6-standard-2"
-    │           └── "g6-nanode-1"
+    │           ├── g6-standard-2
+    │           └── g6-nanode-1
     └── outputs
         └── server_configs = <masked new data>
 update  ~12 outputs=1
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
-│   │   ├── input = "known-before" → (known after apply)
-│   │   └── output = "known-before" → (known after apply)
+│   │   ├── input = known-before → (known after apply)
+│   │   └── output = known-before → (known after apply)
 │   └── terraform_data.empties_updated
 │       ├── input
-│       │   └── known = "v1" → "v2"
+│       │   └── known = v1 → v2
 │       └── output = (known after apply)  (was set)
 ├── every_action  ~1
 │   └── terraform_data.updated
-│       ├── input = "v1" → "v2"
-│       └── output = "v1" → (known after apply)
+│       ├── input = v1 → v2
+│       └── output = v1 → (known after apply)
 ├── list_growth  ~1
 │   └── terraform_data.db_users
 │       ├── input
 │       │   └── -  (added)
-│       │       ├── name = "harleypig.llc"
+│       │       ├── name = harleypig.llc
 │       │       └── password = <masked new data>
 │       └── output = (known after apply)  (was set)
 ├── modules  ~1
@@ -118,47 +118,47 @@ update  ~12 outputs=1
 │       └── a.example
 │           ├── input
 │           │   └── tags
-│           │       └── "db"  (added)
+│           │       └── db  (added)
 │           └── output = (known after apply)  (was set)
 ├── password_changes  ~4
 │   └── terraform_data.users
 │       ├── all
 │       │   ├── input
 │       │   │   ├── -
-│       │   │   │   ├── name = "a.example"  (changed)
+│       │   │   │   ├── name = a.example  (changed)
 │       │   │   │   └── password = <masked old data> → <masked new data>
 │       │   │   ├── -
-│       │   │   │   ├── name = "b.example"  (changed)
+│       │   │   │   ├── name = b.example  (changed)
 │       │   │   │   └── password = <masked old data> → <masked new data>
 │       │   │   └── -
-│       │   │       ├── name = "c.example"  (changed)
+│       │   │       ├── name = c.example  (changed)
 │       │   │       └── password = <masked old data> → <masked new data>
 │       │   └── output = (known after apply)  (was set)
 │       ├── multiple
 │       │   ├── input
 │       │   │   ├── -
-│       │   │   │   ├── name = "a.example"  (changed)
+│       │   │   │   ├── name = a.example  (changed)
 │       │   │   │   └── password = <masked old data> → <masked new data>
 │       │   │   └── -
-│       │   │       ├── name = "b.example"  (changed)
+│       │   │       ├── name = b.example  (changed)
 │       │   │       └── password = <masked old data> → <masked new data>
 │       │   └── output = (known after apply)  (was set)
 │       ├── none
 │       │   ├── input
 │       │   │   └── -
-│       │   │       └── name = "b.example" → "b.renamed"
+│       │   │       └── name = b.example → b.renamed
 │       │   └── output = (known after apply)  (was set)
 │       └── one
 │           ├── input
 │           │   └── -
-│           │       ├── name = "a.example"  (changed)
+│           │       ├── name = a.example  (changed)
 │           │       └── password = <masked old data> → <masked new data>
 │           └── output = (known after apply)  (was set)
 └── sensitive  ~3 outputs=1
     ├── terraform_data.in_list
     │   ├── input
     │   │   └── -
-    │   │       ├── name = "first"  (changed)
+    │   │       ├── name = first  (changed)
     │   │       └── token = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.in_map
@@ -174,30 +174,30 @@ replace  -/+4
 ├── every_action  -/+3
 │   ├── local_file.replaced_file
 │   │   ├── content = "first\n" → "second\n"  (forces replacement)
-│   │   ├── content_base64sha256 = "tkDoQLGdN4Zgsy+1GuGNZ9zLSoWWop571ywbKuWSj0E=" → (known after apply)
-│   │   ├── content_base64sha512 = "OVeJbD1K/XrVWf3hKa09wToHMstqsEr8F3MGC3Ytvn46667M/qEHLlvozvf4QN9um8IBJA/cDtfL/NsgQBJj4g==" → (known after apply)
-│   │   ├── content_md5 = "eb260e9ae827821beceeed4104f0ad89" → (known after apply)
-│   │   ├── content_sha1 = "271ac93c44ac198d92e706c6d6f1d84aefcfa337" → (known after apply)
-│   │   ├── content_sha256 = "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41" → (known after apply)
-│   │   ├── content_sha512 = "3957896c3d4afd7ad559fde129ad3dc13a0732cb6ab04afc1773060b762dbe7e3aebaeccfea1072e5be8cef7f840df6e9bc201240fdc0ed7cbfcdb20401263e2" → (known after apply)
-│   │   └── id = "271ac93c44ac198d92e706c6d6f1d84aefcfa337" → (known after apply)
+│   │   ├── content_base64sha256 = tkDoQLGdN4Zgsy+1GuGNZ9zLSoWWop571ywbKuWSj0E= → (known after apply)
+│   │   ├── content_base64sha512 = OVeJbD1K/XrVWf3hKa09wToHMstqsEr8F3MGC3Ytvn46667M/qEHLlvozvf4QN9um8IBJA/cDtfL/NsgQBJj4g== → (known after apply)
+│   │   ├── content_md5 = eb260e9ae827821beceeed4104f0ad89 → (known after apply)
+│   │   ├── content_sha1 = 271ac93c44ac198d92e706c6d6f1d84aefcfa337 → (known after apply)
+│   │   ├── content_sha256 = b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41 → (known after apply)
+│   │   ├── content_sha512 = 3957896c3d4afd7ad559fde129ad3dc13a0732cb6ab04afc1773060b762dbe7e3aebaeccfea1072e5be8cef7f840df6e9bc201240fdc0ed7cbfcdb20401263e2 → (known after apply)
+│   │   └── id = 271ac93c44ac198d92e706c6d6f1d84aefcfa337 → (known after apply)
 │   ├── terraform_data.replaced
-│   │   ├── id = "00000000-0000-4000-8000-000000000005" → (known after apply)
-│   │   ├── output = "kept" → (known after apply)
-│   │   └── triggers_replace = "r1" → "r2"  (forces replacement)
+│   │   ├── id = 00000000-0000-4000-8000-000000000005 → (known after apply)
+│   │   ├── output = kept → (known after apply)
+│   │   └── triggers_replace = r1 → r2  (forces replacement)
 │   └── terraform_data.replaced_cbd  (new one first)
-│       ├── id = "00000000-0000-4000-8000-000000000006" → (known after apply)
-│       ├── output = "kept" → (known after apply)
-│       └── triggers_replace = "r1" → "r2"  (forces replacement)
+│       ├── id = 00000000-0000-4000-8000-000000000006 → (known after apply)
+│       ├── output = kept → (known after apply)
+│       └── triggers_replace = r1 → r2  (forces replacement)
 └── forget_import  -/+1
     └── random_id.imported_replaced  (importing)
-        ├── b64_std = "AAAAAAAA" → (known after apply)
-        ├── b64_url = "AAAAAAAA" → (known after apply)
-        ├── dec = "0" → (known after apply)
-        ├── hex = "000000000000" → (known after apply)
-        ├── id = "AAAAAAAA" → (known after apply)
+        ├── b64_std = AAAAAAAA → (known after apply)
+        ├── b64_url = AAAAAAAA → (known after apply)
+        ├── dec = 0 → (known after apply)
+        ├── hex = 000000000000 → (known after apply)
+        ├── id = AAAAAAAA → (known after apply)
         └── keepers  (added, forces replacement)
-            └── k = "v"
+            └── k = v
 delete  -3
 ├── every_action  -1
 │   └── terraform_data.destroyed
@@ -209,18 +209,18 @@ delete  -3
 move  move=1
 └── every_action  move=1
     └── terraform_data.renamed_new  (from terraform_data.renamed_old)
-        ├── id = "00000000-0000-4000-8000-000000000001"
-        ├── input = "moved"
-        └── output = "moved"
+        ├── id = 00000000-0000-4000-8000-000000000001
+        ├── input = moved
+        └── output = moved
 import  import=1
 └── forget_import  import=1
     └── random_id.imported
-        ├── b64_std = "p+9hUg=="
-        ├── b64_url = "p-9hUg"
+        ├── b64_std = p+9hUg==
+        ├── b64_url = p-9hUg
         ├── byte_length = 4
-        ├── dec = "2817483090"
-        ├── hex = "a7ef6152"
-        └── id = "p-9hUg"
+        ├── dec = 2817483090
+        ├── hex = a7ef6152
+        └── id = p-9hUg
 forget  forget=1
 └── forget_import  forget=1
     └── terraform_data.forgotten
