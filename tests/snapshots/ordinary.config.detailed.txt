@@ -3,15 +3,15 @@ ordinary  +3 outputs=2
 │   ├── "a.example"  (create)
 │   │   └── input
 │   │       ├── host = "a.example"
-│   │       └── settings = <masked>
+│   │       └── settings = <masked new data>
 │   └── "b.example"  (create)
 │       └── input
 │           ├── host = "b.example"
-│           └── settings = <masked>
+│           └── settings = <masked new data>
 ├── terraform_data.copy  (create)
 │   └── input
 │       ├── plain = "terraform_data-modules-example"
-│       └── url = <masked>
+│       └── url = <masked new data>
 └── outputs
     ├── hosts  (create)
     │   ├── "a.example" = "a.example"

@@ -7,24 +7,26 @@ are built only from values that have already been masked, so a renderer, a
 
 The model keeps a ``before`` value only for an update or a replace, where
 the tree shows what changes; every other change keeps none, so a deleted
-resource's prior state has nowhere to appear. ``before`` is masked by the
-same two rules as ``after``, with the marks of both sides: a path either
-``before_sensitive`` or ``after_sensitive`` marks is masked in ``before``,
-so a value whose mark the prior state lost is still masked there.
+resource's prior state has nowhere to appear. Each side is masked by its
+own marks and nothing else: ``before_sensitive`` says what to mask in
+``before``, ``after_sensitive`` what to mask in ``after``, and nothing
+reconciles the two. A value masked in ``before`` is :data:`MASK_OLD`, one
+masked in ``after`` :data:`MASK_NEW`; nothing records whether the two hid
+the same thing.
 
 Masking runs two rules, and each one alone leaks on real plans:
 
-* **By mark.** A path ``after_sensitive`` marks true, at any depth, is
-  replaced by :data:`MASK`, and so is a list whose marks are a different
+* **By mark.** A path a side's marks (``before_sensitive`` or
+  ``after_sensitive``) mark true, at any depth, is
+  replaced by the side's marker, and so is a list whose marks are a different
   length, or a value whose marks have a different shape and mark anything.
   So is every value of an output whose change or declaration is sensitive.
   A value the rule would mask that is empty (``null``, ``""``, ``[]``,
   ``{}``, or a container of nothing else) is kept empty instead, with no
   note: it holds nothing to hide, and every view leaves an empty value
   out.
-* **By value.** Values found under a mark (``before`` under the marks of
-  both sides, as it is masked),
-  and the values and defaults of variables declared sensitive, are
+* **By value.** Values found under a mark, on either side under that
+  side's own marks, and the values and defaults of variables declared sensitive, are
   collected, except that an output masked whole collects only scalars: a
   container it masks whole is masked but not collected. Any string leaf,
   map key or instance key equal to a collected string is masked, and so
@@ -50,6 +52,7 @@ which rule, and where the matching secret was collected; never the value.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Iterator, Sequence
 from decimal import Decimal, InvalidOperation
@@ -60,24 +63,29 @@ from pydantic import BaseModel, ConfigDict, JsonValue, PlainValidator, Validatio
 
 from tfplan_view.sources import InputError, Plan, Source, load_plan
 
-# The one place the masking marker is spelt. Every renderer shows it bare,
-# where a plan string is always quoted.
-MASK = "<masked>"
+# The masking markers, the one place each is spelt: a value masked in a
+# change's prior value, and one masked in its planned value (or anywhere
+# with no prior side: an address, an output's key). Every renderer shows
+# them bare, where a plan string is always quoted.
+MASK_OLD = "<masked old data>"
+MASK_NEW = "<masked new data>"
 
 
 class Masked(str):
     """A value or map key the model masked, as opposed to one the plan holds.
 
-    It equals and serialises as its text (:data:`MASK`, or ``<masked>#n``
-    for a key), so masking reads the same everywhere; only ``isinstance``
-    tells it from a plan string that happens to spell the same thing, which
-    is how a renderer shows the two differently.
+    It equals and serialises as its text (:data:`MASK_OLD` or
+    :data:`MASK_NEW`, with ``#n`` after it for a key), so masking reads the
+    same everywhere; only ``isinstance`` tells it from a plan string that
+    happens to spell the same thing, which is how a renderer shows the two
+    differently.
     """
 
     __slots__ = ()
 
 
-MASKED = Masked(MASK)
+MASKED = Masked(MASK_NEW)
+MASKED_OLD = Masked(MASK_OLD)
 
 # How a masking note names an output, as the renderers do.
 OUTPUT_ITEM = "output."
@@ -364,7 +372,9 @@ class Change(_Ours):
     masked map key is ``<masked>#n`` in each, numbered in the sorted order
     of that value's original keys. ``replace_paths`` are the attribute
     paths that force a replace; one through a key the by-value rule masks
-    is cut short before that key.
+    is cut short before that key. ``unchanged`` are the paths masked on
+    both sides whose real values are equal: the one result of comparing
+    them, made while both are in hand, and all that is kept of it.
 
     ``create_before_destroy`` is set for a replace planned ``+/-``;
     ``forget`` for a replace that forgets the old object instead of
@@ -383,6 +393,7 @@ class Change(_Ours):
     after: MaskedJson
     after_unknown: MaskedJson
     replace_paths: tuple[tuple[PathStep, ...], ...] = ()
+    unchanged: tuple[tuple[PathStep, ...], ...] = ()
     create_before_destroy: bool = False
     forget: bool = False
     importing: bool = False
@@ -405,6 +416,7 @@ class OutputChange(_Ours):
     before: MaskedJson = None
     after: MaskedJson
     after_unknown: MaskedJson
+    unchanged: tuple[tuple[PathStep, ...], ...] = ()
     sensitive: bool
 
 
@@ -518,9 +530,7 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
     for index, entry in enumerate(resource_changes):
         change = entry.change
         secrets.add_marked(
-            change.before,
-            merge_marks(change.before_sensitive, change.after_sensitive),
-            _Found(index, "before"),
+            change.before, change.before_sensitive, _Found(index, "before")
         )
         secrets.add_marked(change.after, change.after_sensitive, _Found(index, "after"))
 
@@ -531,12 +541,7 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
         item = OUTPUT_ITEM + key
         # An output collects no whole-marked container (_marked_leaves).
         before, after = _Found(item, "before"), _Found(item, "after")
-        secrets.add_marked(
-            change.before,
-            merge_marks(before_marks, after_marks),
-            before,
-            containers=False,
-        )
+        secrets.add_marked(change.before, before_marks, before, containers=False)
         secrets.add_marked(change.after, after_marks, after, containers=False)
 
     _add_sensitive_variables(secrets, root, raw.variables or {})
@@ -673,6 +678,7 @@ def _resource_change(
     )
 
     before: Any = None
+    unchanged: tuple[tuple[str | int, ...], ...] = ()
     replace_paths: tuple[tuple[str | int, ...], ...] = ()
 
     if action in (Action.UPDATE, Action.REPLACE):
@@ -681,12 +687,14 @@ def _resource_change(
         )
         before, _ = secrets.view(
             change.before,
-            merge_marks(change.before_sensitive, change.after_sensitive),
+            change.before_sensitive,
             None,
             item,
             attributes=True,
             side="before",
+            other=(change.after, change.after_sensitive),
         )
+        unchanged = tuple(secrets.unchanged)
         replace_paths = tuple(
             _replace_path(path, secrets) for path in change.replace_paths or ()
         )
@@ -701,6 +709,7 @@ def _resource_change(
         after=after,
         after_unknown=after_unknown,
         replace_paths=replace_paths,
+        unchanged=unchanged,
         create_before_destroy=create_first,
         forget=forget,
         importing=importing,
@@ -728,38 +737,6 @@ def _replace_path(
         out.append(step)
 
     return tuple(out)
-
-
-def merge_marks(before: Any, after: Any) -> Any:
-    """Marks that mask what either side's marks mask.
-
-    Where the two disagree in shape, or are lists of different lengths,
-    one side with no mark set yields to the other, and two that both mark
-    something mark the whole value.
-    """
-    if before is True or after is True:
-        return True
-
-    if isinstance(before, dict) and isinstance(after, dict):
-        return {
-            key: merge_marks(before.get(key), after.get(key))
-            for key in before.keys() | after.keys()
-        }
-
-    if (
-        isinstance(before, list)
-        and isinstance(after, list)
-        and len(before) == len(after)
-    ):
-        return [merge_marks(b, a) for b, a in zip(before, after, strict=True)]
-
-    if not _any_true(after):
-        return before
-
-    if not _any_true(before):
-        return after
-
-    return True
 
 
 def _changed_keys(before: Any, after: Any, unknown: Any) -> list[str]:
@@ -804,15 +781,18 @@ def _output_change(
         change.after, after_marks, change.after_unknown, OUTPUT_ITEM + key
     )
     before: Any = None
+    unchanged: tuple[tuple[str | int, ...], ...] = ()
 
     if action == Action.UPDATE:
         before, _ = secrets.view(
             change.before,
-            merge_marks(before_marks, after_marks),
+            before_marks,
             None,
             OUTPUT_ITEM + key,
             side="before",
+            other=(change.after, after_marks),
         )
+        unchanged = tuple(secrets.unchanged)
 
     return OutputChange(
         config=config,
@@ -822,6 +802,7 @@ def _output_change(
         before=before,
         after=after,
         after_unknown=after_unknown,
+        unchanged=unchanged,
         sensitive=_any_true(before_marks) or _any_true(after_marks),
     )
 
@@ -1036,7 +1017,7 @@ def _instance_keys(
             found[_key_id(key)] = match
 
     return {
-        key: (Masked(f"{MASK}#{n}"), match)
+        key: (Masked(f"{MASK_NEW}#{n}"), match)
         for n, (key, match) in enumerate(found.items(), 1)
     }
 
@@ -1366,6 +1347,8 @@ class _Secrets:
         self._item = ""
         self._attributes = False
         self._side = "after"
+        self._mask = MASKED
+        self.unchanged: list[tuple[str | int, ...]] = []
 
     def add_marked(
         self, value: Any, marks: Any, found: _Found, containers: bool = True
@@ -1498,7 +1481,7 @@ class _Secrets:
 
             if match:
                 count += 1
-                names[key] = name = Masked(f"{MASK}#{count}")
+                names[key] = name = Masked(f"{self._mask}#{count}")
                 self.note(self._item, "key", (*path, name), match.rule, match)
 
             else:
@@ -1514,6 +1497,7 @@ class _Secrets:
         item: str,
         attributes: bool = False,
         side: str = "after",
+        other: tuple[Any, Any] | None = None,
     ) -> tuple[Any, Any]:
         """The masked value and its ``after_unknown``, built in one walk.
 
@@ -1521,16 +1505,26 @@ class _Secrets:
         mask is a single bool, so keys of a sensitive map that is still
         unknown never show. ``item`` names what the masks are noted against;
         ``attributes`` says the top level is a resource's attributes, and
-        ``side`` which side of the change ``value`` is.
+        ``side`` which side of the change ``value`` is. ``other`` is the
+        other side's raw value and marks, for :attr:`unchanged`: each path
+        masked on both sides whose two values are equal.
         """
+        self.unchanged = []
         self._item, self._attributes, self._side = item, attributes, side
-        masked, unknown_view = self._view(value, marks, unknown, ())
+        self._mask = MASKED_OLD if side == "before" else MASKED
+        masked, unknown_view = self._view(value, marks, unknown, (), other)
         self._side = "after"
+        self._mask = MASKED
 
         return (None if masked is _MISSING else masked), unknown_view
 
     def _view(
-        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+        self,
+        value: Any,
+        marks: Any,
+        unknown: Any,
+        path: tuple[str | int, ...],
+        other: _Other = None,
     ) -> tuple[Any, Any]:
         if _masks_whole(value, marks):
             if value is _MISSING:
@@ -1546,26 +1540,55 @@ class _Secrets:
                 return empty, _any_true(unknown)
 
             self.note(self._item, "value", path, Rule.MARK)
+            self._compare(value, other, path)
 
-            return MASKED, _any_true(unknown)
+            return self._mask, _any_true(unknown)
 
         if isinstance(value, dict) or (value is _MISSING and isinstance(unknown, dict)):
-            return self._view_map(value, marks, unknown, path)
+            return self._view_map(value, marks, unknown, path, other)
 
         if isinstance(value, list) or (value is _MISSING and isinstance(unknown, list)):
-            return self._view_list(value, marks, unknown, path)
+            return self._view_list(value, marks, unknown, path, other)
 
         if value is not _MISSING:
             match = self.matches(value)
 
             if match:
                 self.note(self._item, "value", path, match.rule, match)
-                value = MASKED
+                self._compare(value, other, path)
+                value = self._mask
 
         return value, _any_true(unknown)
 
+    def _compare(self, value: Any, other: _Other, path: tuple[str | int, ...]) -> None:
+        """Note ``path`` unchanged when the other side masks an equal value.
+
+        Only the result leaves: the real values are compared here, where
+        both are in hand, and neither is kept.
+        """
+        if other is None:
+            return
+
+        other_value, other_marks = other
+
+        if other_value is _MISSING or _is_blank(other_value):
+            return
+
+        masked = _masks_whole(other_value, other_marks) or (
+            not isinstance(other_value, dict | list)
+            and self.matches(other_value) is not None
+        )
+
+        if masked and _same_json(value, other_value):
+            self.unchanged.append(path)
+
     def _view_map(
-        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+        self,
+        value: Any,
+        marks: Any,
+        unknown: Any,
+        path: tuple[str | int, ...],
+        other: _Other = None,
     ) -> tuple[Any, Any]:
         values = value if isinstance(value, dict) else {}
         unknowns = unknown if isinstance(unknown, dict) else {}
@@ -1582,6 +1605,7 @@ class _Secrets:
                 sub_marks.get(key),
                 unknowns.get(key),
                 (*path, name),
+                _other_at(other, key),
             )
 
             if sub_value is not _MISSING:
@@ -1598,7 +1622,12 @@ class _Secrets:
         )
 
     def _view_list(
-        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+        self,
+        value: Any,
+        marks: Any,
+        unknown: Any,
+        path: tuple[str | int, ...],
+        other: _Other = None,
     ) -> tuple[Any, Any]:
         values = value if isinstance(value, list) else []
         unknowns = unknown if isinstance(unknown, list) else []
@@ -1613,6 +1642,7 @@ class _Secrets:
                 sub_marks[i] if i < len(sub_marks) else None,
                 unknowns[i] if i < len(unknowns) else None,
                 (*path, i),
+                _other_at(other, i),
             )
 
             if sub_value is not _MISSING:
@@ -1627,6 +1657,37 @@ class _Secrets:
         return out_value, (
             out_unknown if isinstance(unknown, list) else unknown is True
         )
+
+
+# The other side of a change at the same path, as (raw value, marks), or
+# None where there is no other side to compare with.
+_Other = tuple[Any, Any] | None
+
+
+def _other_at(other: _Other, step: str | int) -> _Other:
+    if other is None:
+        return None
+
+    value, marks = other
+
+    if isinstance(step, int):
+        values = value if isinstance(value, list) else []
+        sub = marks if isinstance(marks, list) else []
+        has = step < len(values)
+
+        return (values[step] if has else _MISSING), (
+            sub[step] if step < len(sub) else None
+        )
+
+    values = value if isinstance(value, dict) else {}
+    sub = marks if isinstance(marks, dict) else {}
+
+    return values.get(step, _MISSING), sub.get(step)
+
+
+def _same_json(a: Any, b: Any) -> bool:
+    # As JSON, so true and 1, or 1 and 1.0, are not taken for the same.
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def _remember(table: dict[Any, list[_Found]], key: Any, found: _Found) -> None:

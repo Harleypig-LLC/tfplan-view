@@ -3,8 +3,13 @@
 Each test names, in a comment, the change to the code that turns it red.
 """
 
+from pathlib import Path
+
+import pytest
+
 from tfplan_view.model import (
     MASKED,
+    MASKED_OLD,
     Action,
     Address,
     Change,
@@ -12,10 +17,11 @@ from tfplan_view.model import (
     Masked,
     OutputChange,
     build_config,
+    load_config,
 )
 from tfplan_view.object_tree import TIMES
 from tfplan_view.render_tree import render_tree
-from tfplan_view.sources import Plan
+from tfplan_view.sources import Plan, Source
 from tfplan_view.summary import GroupBy
 
 
@@ -170,9 +176,9 @@ def test_the_instances_of_one_resource_are_not_crowding():
 
 
 def test_a_masked_key_is_bare():
-    lines = tree(change(module=(("m", Masked("<masked>#1")),)))
+    lines = tree(change(module=(("m", Masked("<masked new data>#1")),)))
 
-    assert lines == ["└── m", "    └── <masked>#1  (create)"]
+    assert lines == ["└── m", "    └── <masked new data>#1  (create)"]
 
 
 # --- values on a create ----------------------------------------------------
@@ -212,15 +218,15 @@ def test_a_masked_scalar_and_a_masked_object_are_one_line_each():
 
     assert lines == [
         "└── x_thing.this  (create)",
-        "    ├── creds = <masked>",
-        "    └── pw = <masked>",
+        "    ├── creds = <masked new data>",
+        "    └── pw = <masked new data>",
     ]
 
 
 def test_a_plan_string_spelling_the_mask_is_quoted():
-    lines = tree(change(after={"real": "<masked>"}), detailed=True)
+    lines = tree(change(after={"real": "<masked new data>"}), detailed=True)
 
-    assert lines[-1] == '    └── real = "<masked>"'
+    assert lines[-1] == '    └── real = "<masked new data>"'
 
 
 # --- updates and replaces --------------------------------------------------
@@ -324,7 +330,7 @@ def test_elements_with_no_pairing_key_are_whole():
 
 def test_masked_pairing_values_do_not_pair():
     # Two masked labels compare equal, so pairing on them would merge rules.
-    before = {"l": [{"label": MASKED, "v": 1}, {"label": MASKED, "v": 3}]}
+    before = {"l": [{"label": MASKED_OLD, "v": 1}, {"label": MASKED_OLD, "v": 3}]}
     after = {"l": [{"label": MASKED, "v": 2}, {"label": MASKED, "v": 3}]}
     lines = tree(
         change(action=Action.UPDATE, before=before, after=after), detailed=True
@@ -334,23 +340,25 @@ def test_masked_pairing_values_do_not_pair():
     assert "        ├── -  (removed)" in lines
 
 
-def test_a_masked_change_is_still_shown():
-    # Red if difference_nodes drops the `changed` fallback: a rotated
-    # password would vanish from the update.
+def test_a_value_masked_on_both_sides_shows_old_to_new():
+    # Nothing records whether two masks hid the same thing, so a value
+    # masked on both sides always shows its markers. Red if masks are
+    # compared as equal (a rotated password would vanish) or if the old
+    # side shows the new marker.
     lines = tree(
         change(
             action=Action.UPDATE,
-            before={"pw": MASKED, "m": {"k": MASKED}},
+            before={"pw": MASKED_OLD, "m": {"k": MASKED_OLD}},
             after={"pw": MASKED, "m": {"k": MASKED}},
-            changed=("m", "pw"),
         ),
         detailed=True,
     )
 
     assert lines == [
         "└── x_thing.this  (update)",
-        "    ├── m  (a masked value changed)",
-        "    └── pw = <masked>  (changed)",
+        "    ├── m",
+        "    │   └── k = <masked old data> → <masked new data>",
+        "    └── pw = <masked old data> → <masked new data>",
     ]
 
 
@@ -562,7 +570,7 @@ def test_outputs_sit_last_under_an_outputs_node():
         outputs=[
             output("ip", Action.CREATE, "10.0.0.1"),
             output("cfg", Action.UPDATE, {"a": 2}, before={"a": 1}),
-            output("pw", Action.UPDATE, MASKED, before=MASKED),
+            output("pw", Action.UPDATE, MASKED, before=MASKED_OLD),
         ],
         detailed=True,
     )
@@ -573,7 +581,7 @@ def test_outputs_sit_last_under_an_outputs_node():
         "    ├── cfg  (update)",
         "    │   └── a = 1 → 2",
         '    ├── ip = "10.0.0.1"  (create)',
-        "    └── pw = <masked>  (update)",
+        "    └── pw = <masked old data> → <masked new data>  (update)",
     ]
 
 
@@ -612,8 +620,8 @@ def _rendered(data):
 
 def test_a_marked_null_on_a_create_is_absent():
     # Red if a marked null is masked again (the blank check in
-    # _Secrets._view dropped): `root_pass = <masked>` and
-    # `data = <masked>` would appear, with a note each.
+    # _Secrets._view dropped): `root_pass = <masked new data>` and
+    # `data = <masked new data>` would appear, with a note each.
     lines, config = _rendered(
         _plan(
             ["create"],
@@ -629,8 +637,8 @@ def test_a_marked_null_on_a_create_is_absent():
 
 
 def test_a_marked_secret_that_goes_to_null_is_removed():
-    # Red if the null after side is masked: both sides would be <masked>
-    # and the line would read `(changed)`.
+    # Red if the null after side is masked: the line would read
+    # `<masked old data> → <masked new data>`.
     lines, _ = _rendered(
         _plan(
             ["delete", "create"],
@@ -643,7 +651,7 @@ def test_a_marked_secret_that_goes_to_null_is_removed():
 
     assert lines == [
         "└── x_disk.a  (replace)",
-        "    ├── root_pass = <masked>  (removed)",
+        "    ├── root_pass = <masked old data>  (removed)",
         "    └── size = 1 → 2",
     ]
     assert "old-secret-value-1" not in "\n".join(lines)
@@ -660,7 +668,10 @@ def test_a_marked_null_becoming_a_secret_is_added():
         )
     )
 
-    assert lines == ["└── x_disk.a  (update)", "    └── root_pass = <masked>  (added)"]
+    assert lines == [
+        "└── x_disk.a  (update)",
+        "    └── root_pass = <masked new data>  (added)",
+    ]
 
 
 def test_a_marked_null_on_both_sides_shows_nothing():
@@ -679,3 +690,84 @@ def test_a_marked_null_on_both_sides_shows_nothing():
 
     assert lines == ["└── x_disk.a  (update)", "    └── size = 1 → 2"]
     assert config.masking == ()
+
+
+# --- each side masked by its own marks, on real plans ----------------------
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(case: str, tool: str = "plans"):
+    config = load_config(Source(case, FIXTURES / tool / f"{case}.json"))
+    text = render_tree([config], group="config", detailed=True, color=False, width=None)
+
+    return text, config
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_a_growing_list_masks_only_its_marked_passwords(tool):
+    # The trigger: a list of {name, password} grows from two users to three.
+    # Red if before is masked or collected under after's (or merged) marks:
+    # the marks' length differs from before's list, so the whole old list
+    # is masked and every name in it collected.
+    text, config = _fixture("list_growth", tool)
+
+    assert 'name = "harleypig.llc"' in text
+    assert "password = <masked new data>" in text
+    assert "SENSITIVE-CANARY" not in text
+
+    paths = {note.path[-1] for note in config.masking}
+    assert paths == {"password"}
+
+    sources = [note.source for note in config.masking if note.source]
+    assert sources
+    assert all(source.path[-1] == "password" for source in sources)
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
+    # Red if a user name is collected: the key and both values would mask.
+    text, _ = _fixture("list_growth", tool)
+
+    assert (
+        '└── terraform_data.zones\n    └── "harleydev.com"  (create)\n'
+        "        └── input\n"
+        '            ├── peer = "harleypig.dev"\n'
+        '            └── zone = "harleydev.com"\n'
+    ) in text
+
+
+def _password_lines(text: str, key: str) -> list[str]:
+    block = text.split(f'"{key}"  (update)\n', 1)[1].split("(update)", 1)[0]
+
+    return [line for line in block.splitlines() if "password = " in line]
+
+
+PASSWORD_CHANGE = "password = <masked old data> → <masked new data>"
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+@pytest.mark.parametrize(
+    ("key", "changed"), [("none", 0), ("one", 1), ("multiple", 2), ("all", 3)]
+)
+def test_only_the_passwords_that_changed_are_shown(tool, key, changed):
+    # The model compares the two real values where both sides mask a path,
+    # and keeps only the result. Red, for none, one and multiple, if the
+    # comparison is dropped (every password would show); red, for one,
+    # multiple and all, if it always finds them equal (none would).
+    text, _ = _fixture("password_changes", tool)
+    lines = _password_lines(text, key)
+
+    assert len(lines) == changed
+    assert all(line.endswith(PASSWORD_CHANGE) for line in lines)
+
+
+def test_a_renamed_element_pairs_by_index_and_shows_only_the_name():
+    # Red if elements unpaired by key are not paired by index: the renamed
+    # user would be removed and added whole, passwords and all.
+    text, _ = _fixture("password_changes")
+    block = text.split('"none"  (update)\n', 1)[1].split("(update)", 1)[0]
+
+    assert 'name = "b.example" → "b.renamed"' in block
+    assert "(added)" not in block
+    assert "(removed)" not in block

@@ -1,4 +1,4 @@
-create  +16 outputs=5
+create  +17 outputs=5
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
 │   │   ├── directory_permission = "0777"
@@ -15,6 +15,12 @@ create  +16 outputs=5
 ├── every_action  +1
 │   └── terraform_data.created
 │       └── input = "new"
+├── list_growth  +1
+│   └── terraform_data.zones
+│       └── "harleydev.com"
+│           └── input
+│               ├── peer = "harleypig.dev"
+│               └── zone = "harleydev.com"
 ├── modules  +5
 │   └── hosts
 │       └── "b.example"
@@ -41,15 +47,15 @@ create  +16 outputs=5
 │   │   ├── "a.example"
 │   │   │   └── input
 │   │   │       ├── host = "a.example"
-│   │   │       └── settings = <masked>
+│   │   │       └── settings = <masked new data>
 │   │   └── "b.example"
 │   │       └── input
 │   │           ├── host = "b.example"
-│   │           └── settings = <masked>
+│   │           └── settings = <masked new data>
 │   ├── terraform_data.copy
 │   │   └── input
 │   │       ├── plain = "terraform_data-modules-example"
-│   │       └── url = <masked>
+│   │       └── url = <masked new data>
 │   └── outputs
 │       ├── hosts
 │       │   ├── "a.example" = "a.example"
@@ -63,31 +69,31 @@ create  +16 outputs=5
 │       └── input
 │           └── nested
 │               └── deeper
-│                   └── <masked>
+│                   └── <masked new data>
 └── whole_marks  +3 outputs=1
     ├── hosts
     │   ├── "a.example"
     │   │   └── input
     │   │       ├── label = "a.example"
-    │   │       ├── password = <masked>
+    │   │       ├── password = <masked new data>
     │   │       └── user = "admin"
     │   └── "b.example"
     │       └── input
     │           ├── label = "b.example"
-    │           ├── password = <masked>
+    │           ├── password = <masked new data>
     │           └── user = "admin"
     ├── terraform_data.accounts
     │   └── input
     │       ├── authorized_users
     │       │   ├── "admin"
     │       │   └── "deploy"
-    │       ├── login = <masked>
+    │       ├── login = <masked new data>
     │       └── sizes
     │           ├── "g6-standard-2"
     │           └── "g6-nanode-1"
     └── outputs
-        └── server_configs = <masked>
-update  ~7 outputs=1
+        └── server_configs = <masked new data>
+update  ~12 outputs=1
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
 │   │   ├── input = "known-before" → (known after apply)
@@ -100,6 +106,13 @@ update  ~7 outputs=1
 │   └── terraform_data.updated
 │       ├── input = "v1" → "v2"
 │       └── output = "v1" → (known after apply)
+├── list_growth  ~1
+│   └── terraform_data.db_users
+│       ├── input
+│       │   └── -  (added)
+│       │       ├── name = "harleypig.llc"
+│       │       └── password = <masked new data>
+│       └── output = (known after apply)  (was set)
 ├── modules  ~1
 │   └── hosts
 │       └── "a.example"
@@ -107,18 +120,56 @@ update  ~7 outputs=1
 │           │   └── tags
 │           │       └── "db"  (added)
 │           └── output = (known after apply)  (was set)
+├── password_changes  ~4
+│   └── terraform_data.users
+│       ├── "all"
+│       │   ├── input
+│       │   │   ├── -
+│       │   │   │   ├── name = "a.example"  (changed)
+│       │   │   │   └── password = <masked old data> → <masked new data>
+│       │   │   ├── -
+│       │   │   │   ├── name = "b.example"  (changed)
+│       │   │   │   └── password = <masked old data> → <masked new data>
+│       │   │   └── -
+│       │   │       ├── name = "c.example"  (changed)
+│       │   │       └── password = <masked old data> → <masked new data>
+│       │   └── output = (known after apply)  (was set)
+│       ├── "multiple"
+│       │   ├── input
+│       │   │   ├── -
+│       │   │   │   ├── name = "a.example"  (changed)
+│       │   │   │   └── password = <masked old data> → <masked new data>
+│       │   │   └── -
+│       │   │       ├── name = "b.example"  (changed)
+│       │   │       └── password = <masked old data> → <masked new data>
+│       │   └── output = (known after apply)  (was set)
+│       ├── "none"
+│       │   ├── input
+│       │   │   └── -
+│       │   │       └── name = "b.example" → "b.renamed"
+│       │   └── output = (known after apply)  (was set)
+│       └── "one"
+│           ├── input
+│           │   └── -
+│           │       ├── name = "a.example"  (changed)
+│           │       └── password = <masked old data> → <masked new data>
+│           └── output = (known after apply)  (was set)
 └── sensitive  ~3 outputs=1
     ├── terraform_data.in_list
-    │   ├── input  (a masked value changed)
+    │   ├── input
+    │   │   └── -
+    │   │       ├── name = "first"  (changed)
+    │   │       └── token = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.in_map
-    │   ├── input  (a masked value changed)
+    │   ├── input
+    │   │   └── secret = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.top
-    │   ├── input = <masked>  (changed)
-    │   └── output = <masked> → (known after apply)
+    │   ├── input = <masked old data> → <masked new data>
+    │   └── output = <masked old data> → (known after apply)
     └── outputs
-        └── secret_out = <masked>
+        └── secret_out = <masked old data> → <masked new data>
 replace  -/+4
 ├── every_action  -/+3
 │   ├── local_file.replaced_file
@@ -175,5 +226,5 @@ forget  forget=1
     └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

@@ -63,6 +63,18 @@ forget_import  -/+1 import=1 forget=1
 │   └── keepers  (added, forces replacement)
 │       └── k = "v"
 └── terraform_data.forgotten  (forget)
+list_growth  +1 ~1
+├── terraform_data.db_users  (update)
+│   ├── input
+│   │   └── -  (added)
+│   │       ├── name = "harleypig.llc"
+│   │       └── password = <masked new data>
+│   └── output = (known after apply)  (was set)
+└── terraform_data.zones
+    └── "harleydev.com"  (create)
+        └── input
+            ├── peer = "harleypig.dev"
+            └── zone = "harleydev.com"
 modules  +5 ~1 -1
 ├── hosts
 │   ├── "a.example"  (update)
@@ -97,15 +109,15 @@ ordinary  +3 outputs=2
 │   ├── "a.example"  (create)
 │   │   └── input
 │   │       ├── host = "a.example"
-│   │       └── settings = <masked>
+│   │       └── settings = <masked new data>
 │   └── "b.example"  (create)
 │       └── input
 │           ├── host = "b.example"
-│           └── settings = <masked>
+│           └── settings = <masked new data>
 ├── terraform_data.copy  (create)
 │   └── input
 │       ├── plain = "terraform_data-modules-example"
-│       └── url = <masked>
+│       └── url = <masked new data>
 └── outputs
     ├── hosts  (create)
     │   ├── "a.example" = "a.example"
@@ -114,49 +126,87 @@ ordinary  +3 outputs=2
         └── -
             ├── "a.example"
             └── "b.example"
+password_changes  ~4
+└── terraform_data.users
+    ├── "all"  (update)
+    │   ├── input
+    │   │   ├── -
+    │   │   │   ├── name = "a.example"  (changed)
+    │   │   │   └── password = <masked old data> → <masked new data>
+    │   │   ├── -
+    │   │   │   ├── name = "b.example"  (changed)
+    │   │   │   └── password = <masked old data> → <masked new data>
+    │   │   └── -
+    │   │       ├── name = "c.example"  (changed)
+    │   │       └── password = <masked old data> → <masked new data>
+    │   └── output = (known after apply)  (was set)
+    ├── "multiple"  (update)
+    │   ├── input
+    │   │   ├── -
+    │   │   │   ├── name = "a.example"  (changed)
+    │   │   │   └── password = <masked old data> → <masked new data>
+    │   │   └── -
+    │   │       ├── name = "b.example"  (changed)
+    │   │       └── password = <masked old data> → <masked new data>
+    │   └── output = (known after apply)  (was set)
+    ├── "none"  (update)
+    │   ├── input
+    │   │   └── -
+    │   │       └── name = "b.example" → "b.renamed"
+    │   └── output = (known after apply)  (was set)
+    └── "one"  (update)
+        ├── input
+        │   └── -
+        │       ├── name = "a.example"  (changed)
+        │       └── password = <masked old data> → <masked new data>
+        └── output = (known after apply)  (was set)
 sensitive  +1 ~3 -1 outputs=1
 ├── terraform_data.created  (create)
 │   └── input
 │       └── nested
 │           └── deeper
-│               └── <masked>
+│               └── <masked new data>
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
-│   ├── input  (a masked value changed)
+│   ├── input
+│   │   └── -
+│   │       ├── name = "first"  (changed)
+│   │       └── token = <masked old data> → <masked new data>
 │   └── output = (known after apply)  (was set)
 ├── terraform_data.in_map  (update)
-│   ├── input  (a masked value changed)
+│   ├── input
+│   │   └── secret = <masked old data> → <masked new data>
 │   └── output = (known after apply)  (was set)
 ├── terraform_data.top  (update)
-│   ├── input = <masked>  (changed)
-│   └── output = <masked> → (known after apply)
+│   ├── input = <masked old data> → <masked new data>
+│   └── output = <masked old data> → (known after apply)
 └── outputs
-    └── secret_out = <masked>  (update)
+    └── secret_out = <masked old data> → <masked new data>  (update)
 whole_marks  +3 outputs=1
 ├── hosts
 │   ├── "a.example"  (create)
 │   │   └── input
 │   │       ├── label = "a.example"
-│   │       ├── password = <masked>
+│   │       ├── password = <masked new data>
 │   │       └── user = "admin"
 │   └── "b.example"  (create)
 │       └── input
 │           ├── label = "b.example"
-│           ├── password = <masked>
+│           ├── password = <masked new data>
 │           └── user = "admin"
 ├── terraform_data.accounts  (create)
 │   └── input
 │       ├── authorized_users
 │       │   ├── "admin"
 │       │   └── "deploy"
-│       ├── login = <masked>
+│       ├── login = <masked new data>
 │       └── sizes
 │           ├── "g6-standard-2"
 │           └── "g6-nanode-1"
 └── outputs
-    └── server_configs = <masked>  (create)
+    └── server_configs = <masked new data>  (create)
 broken  FAILED: did not plan
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

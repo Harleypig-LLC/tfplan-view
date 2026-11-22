@@ -146,12 +146,12 @@ def test_no_canary_in_any_rendered_output(tool, group, detailed, color):
 def test_masked_values_show_as_sensitive_in_the_detailed_view():
     output = render([load("sensitive")], detailed=True)
 
-    # A create shows a masked list element as the mask; an update whose
-    # masked value changed says so, whether the mask is the whole attribute
-    # or a value inside it.
-    assert "│               └── <masked>\n" in output
-    assert "input = <masked>  (changed)" in output
-    assert "input  (a masked value changed)" in output
+    # A create shows a masked list element as the new side's marker; an
+    # update shows a value masked on both sides as old marker → new,
+    # whether the mask is the whole attribute or a value inside it.
+    assert "│               └── <masked new data>\n" in output
+    assert "input = <masked old data> → <masked new data>" in output
+    assert "secret = <masked old data> → <masked new data>" in output
 
 
 # --- the empty-value filter, on the real fixture --------------------------
@@ -321,7 +321,7 @@ def test_wrapping_loses_and_reorders_nothing():
     assert words(narrow) == words(wide)
 
 
-# --- the detailed view shows a real "<masked>" apart from a mask --------
+# --- the detailed view shows a plan string spelling a marker apart from a mask
 
 
 def _detailed_after(after, after_unknown=None):
@@ -341,10 +341,10 @@ def _detailed_after(after, after_unknown=None):
 
 
 def test_a_plan_string_spelling_sensitive_is_quoted_not_bare():
-    output = _detailed_after({"real": "<masked>", "masked": MASKED})
+    output = _detailed_after({"real": "<masked new data>", "masked": MASKED})
 
-    assert 'real = "<masked>"' in output
-    assert "masked = <masked>" in output
+    assert 'real = "<masked new data>"' in output
+    assert "masked = <masked new data>" in output
 
 
 @pytest.mark.parametrize(

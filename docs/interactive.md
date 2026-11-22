@@ -85,7 +85,7 @@ says which grouping and view are showing.
 ## Secrets and plan text
 
 The interface is built from the same masked model as every other output,
-so a secret shows as `<masked>` here too; *Plans contain secrets* in
+so a secret shows as `<masked new data>` here too; *Plans contain secrets* in
 the README says what is masked and what cannot be.
 
 Every string from a plan is shown as written. A plan value that looks like

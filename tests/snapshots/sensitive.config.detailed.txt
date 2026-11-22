@@ -3,18 +3,22 @@ sensitive  +1 ~3 -1 outputs=1
 │   └── input
 │       └── nested
 │           └── deeper
-│               └── <masked>
+│               └── <masked new data>
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
-│   ├── input  (a masked value changed)
+│   ├── input
+│   │   └── -
+│   │       ├── name = "first"  (changed)
+│   │       └── token = <masked old data> → <masked new data>
 │   └── output = (known after apply)  (was set)
 ├── terraform_data.in_map  (update)
-│   ├── input  (a masked value changed)
+│   ├── input
+│   │   └── secret = <masked old data> → <masked new data>
 │   └── output = (known after apply)  (was set)
 ├── terraform_data.top  (update)
-│   ├── input = <masked>  (changed)
-│   └── output = <masked> → (known after apply)
+│   ├── input = <masked old data> → <masked new data>
+│   └── output = <masked old data> → (known after apply)
 └── outputs
-    └── secret_out = <masked>  (update)
+    └── secret_out = <masked old data> → <masked new data>  (update)
 
 Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 clean

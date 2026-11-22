@@ -3,23 +3,23 @@ whole_marks  +3 outputs=1
 │   ├── "a.example"  (create)
 │   │   └── input
 │   │       ├── label = "a.example"
-│   │       ├── password = <masked>
+│   │       ├── password = <masked new data>
 │   │       └── user = "admin"
 │   └── "b.example"  (create)
 │       └── input
 │           ├── label = "b.example"
-│           ├── password = <masked>
+│           ├── password = <masked new data>
 │           └── user = "admin"
 ├── terraform_data.accounts  (create)
 │   └── input
 │       ├── authorized_users
 │       │   ├── "admin"
 │       │   └── "deploy"
-│       ├── login = <masked>
+│       ├── login = <masked new data>
 │       └── sizes
 │           ├── "g6-standard-2"
 │           └── "g6-nanode-1"
 └── outputs
-    └── server_configs = <masked>  (create)
+    └── server_configs = <masked new data>  (create)
 
 Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean

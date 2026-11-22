@@ -4,23 +4,23 @@ create  +3 outputs=1
     │   ├── "a.example"
     │   │   └── input
     │   │       ├── label = "a.example"
-    │   │       ├── password = <masked>
+    │   │       ├── password = <masked new data>
     │   │       └── user = "admin"
     │   └── "b.example"
     │       └── input
     │           ├── label = "b.example"
-    │           ├── password = <masked>
+    │           ├── password = <masked new data>
     │           └── user = "admin"
     ├── terraform_data.accounts
     │   └── input
     │       ├── authorized_users
     │       │   ├── "admin"
     │       │   └── "deploy"
-    │       ├── login = <masked>
+    │       ├── login = <masked new data>
     │       └── sizes
     │           ├── "g6-standard-2"
     │           └── "g6-nanode-1"
     └── outputs
-        └── server_configs = <masked>
+        └── server_configs = <masked new data>
 
 Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean

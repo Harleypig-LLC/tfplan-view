@@ -203,12 +203,12 @@ between changes. Values are left out and masked exactly as in the tree
 │ CONFIG │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL        │
 ├────────┼────────┼────────────────┼──────────────────────────┼───────────────┤
 │ s      │ create │ terraform_data │ terraform_data.created   │               │
-│   input.nested.deeper[0] = <masked>                                         │
+│   input.nested.deeper[0] = <masked new data>                                │
 ├────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
 │ s      │ update │ terraform_data │ terraform_data.in_list   │ input, output │
 │   id = "00000000-0000-4000-8000-000000000001"                               │
 │   input[0].name = "first"                                                   │
-│   input[0].token = <masked>                                                 │
+│   input[0].token = <masked new data>                                        │
 ```
 
 Values span the full width because they are the longest text in a plan
@@ -255,7 +255,7 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
   path `hosts` → `"b.example"` → `boot_disk`.
 - **A `for_each` key is an object key**, always quoted; a masked key is
-  bare (`<masked>#1`). **A `count` index is an array element**, drawn
+  bare (`<masked new data>#1`). **A `count` index is an array element**, drawn
   `-`, as in YAML.
 - **A resource's `type.name` goes when it is the only changed resource in
   its module instance**; its name only named the object it is in. Where
@@ -335,20 +335,38 @@ m  +5 ~1 -1
 - List elements are paired across the change by `label`, then `name`,
   then `id`, the first that every element carries with a different value
   each. A paired element that changes shows that key and its differences,
-  as one changed element: `label = "ssh"  (changed)`. Lists whose
-  elements have none of them, or whose key is masked, show whole elements
-  `(added)` and `(removed)`.
+  as one changed element: `label = "ssh"  (changed)`. An element left
+  unpaired on each side at the same index, as when its own key changes, is
+  one element, as Terraform pairs a list by index:
+  `name = "b.example" → "b.renamed"`. Lists whose elements have none of
+  those keys, or whose key is masked, show whole elements `(added)` and
+  `(removed)`.
 - A delete or a forget shows no values; a move, an import and an `other`
   change show their planned values, as a create does.
-- A masked value is `<masked>`, bare, whatever its shape: a whole masked
-  object is one `<masked>`. Every string from the plan is quoted, so a
-  plan that holds the text `<masked>` shows `"<masked>"`. A masked value
-  that changed is `<masked>  (changed)`, one that became empty is
-  `<masked>  (removed)` and one that was empty `<masked>  (added)`; an
-  attribute whose change is only to masked values inside it says `(a
-  masked value changed)`.
+- A masked value is `<masked old data>` on the prior side and
+  `<masked new data>` on the planned side, bare, whatever its shape: a
+  whole masked object is one marker, and a create shows
+  `<masked new data>`. Every string from the plan is quoted, so a plan
+  that holds the text `<masked new data>` shows `"<masked new data>"`.
+- A value masked on both sides that changed is
+  `password = <masked old data> → <masked new data>`; one whose two real
+  values are equal is unchanged and left out, as any unchanged value is.
+  One that became empty is `<masked old data>  (removed)`, and one that
+  was empty `<masked new data>  (added)` (`--detailed
+  p=password_changes.json`, one list of three users, one password
+  rotated):
+
+  ```text
+      └── "one"  (update)
+          ├── input
+          │   └── -
+          │       ├── name = "a.example"  (changed)
+          │       └── password = <masked old data> → <masked new data>
+          └── output = (known after apply)  (was set)
+  ```
+
 - A value that is empty is left out even when it is marked sensitive: it
-  has nothing to hide, so it is never shown as `<masked>`.
+  has nothing to hide, so it is never shown masked.
 
 Control, format and surrogate characters in any plan text are escaped
 (`\n`, `\x9b`, `\u202e`, `\U000e0041`), and a backslash is doubled, so
@@ -399,33 +417,38 @@ and delete them once rendered. `tfplan-view` never writes plan data to disk.
 
 Every output is built from one change model, and secrets are masked while
 that model is built, so no output mode sees an unmasked value. A masked
-value is shown as the fixed string `<masked>`, never as its length or a
-hash; a masked map key is `<masked>#1`, `<masked>#2`, and so on.
+value is shown as a fixed string, `<masked old data>` in a prior value and
+`<masked new data>` in a planned one (and in an address, an output or
+anywhere else with no prior side), never as its length or a hash; a
+masked map key is `<masked new data>#1`, `<masked new data>#2`, and so
+on, or `<masked old data>#1` in a prior value.
 
 **A prior value is kept for an update or a replace only**, so the tree can
 show what changes. A create, a delete, a move, an import and a forget keep
 no `before` value, so a deleted resource's prior state has nowhere to
-appear. The prior value is masked by the same rules as the planned one,
-with the marks of both sides: a path that either `before_sensitive` or
-`after_sensitive` marks is masked in it, so an attribute whose mark the
-prior state lost is still masked. What is masked there is remembered
-too, so a rotated password's old value is masked wherever else the plan
-copies it.
+appear. **Each side is masked by its own marks, and nothing reconciles
+the two**: `before_sensitive` says what to mask in the prior value,
+`after_sensitive` what to mask in the planned one. What a side's marks
+mask is remembered on the same terms, so a rotated password's old value
+is masked wherever else the plan copies it. Where a path is masked on
+both sides, the two real values are compared while both are in hand, and
+only the answer, equal or not, is kept: it is what lets the tree leave an
+unchanged secret out.
 
 Both values are masked by two rules, and either alone leaks on real
 plans:
 
-- **By mark.** Anything `after_sensitive` marks, at any depth; a list whose
-  marks are a different length from it; a value whose marks have a
+- **By mark.** Anything a side's own marks (`before_sensitive` or
+  `after_sensitive`) mark, at any depth; a list whose marks are a
+  different length from it; a value whose marks have a
   different shape and mark anything; and the whole value of an output that
   is marked or declared `sensitive`. Where a value is masked, what the plan
   says is unknown under it is reduced to one true or false. A marked value
   that is empty (`null`, `""`, `[]`, `{}`, or a container holding only
   those) is not masked and gets no `--explain-masking` entry: it is kept
   empty, its keys dropped, and left out like any empty value.
-- **By value.** Every value found under a mark (a prior value under the
-  marks of both sides), and
-  every value and default of a variable declared `sensitive`, is
+- **By value.** Every value found under a mark, each side under its own
+  marks, and every value and default of a variable declared `sensitive`, is
   remembered. Any string, map key or instance key that equals a
   remembered string is masked, and so is one containing a remembered
   string long enough to search for (below). A number is compared by
@@ -465,16 +488,16 @@ keys below the top level are schema attributes and which are map keys,
 so every deeper key takes the by-value rule.
 
 An **instance key** (`for_each` or `count`) is data, and takes the
-by-value rule. A masked key is `<masked>#1`, `<masked>#2`,
+by-value rule. A masked key is `<masked new data>#1`, `<masked new data>#2`,
 numbered by first appearance in the plan so that one key reads the same
 in every address, and the address reads
-`module.servers[<masked>#1].linode_instance.this`. A moved resource's
+`module.servers[<masked new data>#1].linode_instance.this`. A moved resource's
 previous address is parsed and its keys are masked the same way, with the
 same numbers, so it never shows a key the current address masks. One that
 does not parse is masked whole.
 
 A mask is always bare and a plan string always quoted, so a mask never
-reads as a plan value or key spelling `<masked>`.
+reads as a plan value or key spelling a marker.
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
 rest of the output:
@@ -495,7 +518,7 @@ and how many other places held it (a resource and path count once,
 before and after together). Addresses are always shown masked, including
 those of resources that do not change: their masked keys are listed too.
 It never shows the secret, its length or a hash of it; a map key on that
-path that would itself be masked is shown as `<masked>`.
+path that would itself be masked is shown as `<masked new data>`.
 
 What it cannot catch:
 

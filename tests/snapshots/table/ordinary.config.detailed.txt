@@ -3,17 +3,17 @@
 ├──────────┼────────┼────────────────┼────────────────────────────────┼────────┤
 │ ordinary │ create │ terraform_data │ terraform_data.copy            │        │
 │   input.plain = "terraform_data-modules-example"                             │
-│   input.url = <masked>                                                       │
+│   input.url = <masked new data>                                              │
 ├──────────┬────────┬────────────────┬────────────────────────────────┬────────┤
 │ ordinary │ create │ terraform_data │ module.modules["a.example"].   │        │
 │          │        │                │ terraform_data.data            │        │
 │   input.host = "a.example"                                                   │
-│   input.settings = <masked>                                                  │
+│   input.settings = <masked new data>                                         │
 ├──────────┬────────┬────────────────┬────────────────────────────────┬────────┤
 │ ordinary │ create │ terraform_data │ module.modules["b.example"].   │        │
 │          │        │                │ terraform_data.data            │        │
 │   input.host = "b.example"                                                   │
-│   input.settings = <masked>                                                  │
+│   input.settings = <masked new data>                                         │
 ├──────────┬────────┬────────────────┬────────────────────────────────┬────────┤
 │ ordinary │ create │                │ output.hosts                   │        │
 │   ["a.example"] = "a.example"                                                │

@@ -19,8 +19,11 @@ every file under `plans/` and `plans-tofu/` is the output of
 ## The plans contain sensitive canaries on purpose
 
 `sensitive` carries the strings `SENSITIVE-CANARY-1` to
-`SENSITIVE-CANARY-8`, `ordinary` carries `SENSITIVE-CANARY-9` and
-`whole_marks` carries `SENSITIVE-CANARY-10`. They
+`SENSITIVE-CANARY-8`, `ordinary` carries `SENSITIVE-CANARY-9`,
+`whole_marks` carries `SENSITIVE-CANARY-10`, `list_growth` carries
+`SENSITIVE-CANARY-11` to `-13`, and `password_changes` carries
+`SENSITIVE-CANARY-20-…` to `SENSITIVE-CANARY-22-…`, one per user and
+list, old and new. They
 are sentinels, not secrets, and they are in the plans in plain text
 because that is what real plan JSON does with a sensitive value. A test
 asserts that none of them appears in any output. Grep for
@@ -138,6 +141,20 @@ holds canary 10. Everything is a create:
 
 None of the keys, users or sizes may be masked; the output, the password
 and its unmarked copy must be.
+
+**`list_growth`** — each side masked by its own marks. A
+`terraform_data.db_users` list of `{name, password = sensitive(…)}`
+grows from two users (`harleydev.com`, `harleypig.dev`) to three
+(`harleypig.llc` added), so the two sides' mark lists differ in length.
+`terraform_data.zones` is created in stage2, keyed `harleydev.com` and
+holding `harleypig.dev`. Only the passwords may be masked or remembered:
+the names, the key and the zone values show.
+
+**`password_changes`** — which of two masked values changed.
+`terraform_data.users` is a `for_each` over four lists of three users,
+passwords sensitive. stage2 changes no password in `none` (a user is
+renamed instead, so its element has no pair by name), one in `one`, two in
+`multiple` and all three in `all`; only those show.
 
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.

@@ -1,0 +1,10 @@
+┌─────────────┬────────┬────────────────┬────────────────────────┬─────────────┐
+│ CONFIG      │ ACTION │ TYPE           │ ADDRESS                │ DETAIL      │
+├─────────────┼────────┼────────────────┼────────────────────────┼─────────────┤
+│ list_growth │ create │ terraform_data │ terraform_data.        │             │
+│             │        │                │ zones["harleydev.com"] │             │
+│ list_growth │ update │ terraform_data │ terraform_data.        │ input,      │
+│             │        │                │ db_users               │ output      │
+└─────────────┴────────┴────────────────┴────────────────────────┴─────────────┘
+
+Summary: 0 failed; 1 with changes (+1 ~1); 0 clean

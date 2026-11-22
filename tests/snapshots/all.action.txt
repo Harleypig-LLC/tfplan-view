@@ -1,4 +1,4 @@
-create  +16 outputs=5
+create  +17 outputs=5
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
 │   ├── random_id.pending
@@ -8,6 +8,8 @@ create  +16 outputs=5
 │       └── unknown_out
 ├── every_action  +1
 │   └── terraform_data.created
+├── list_growth  +1
+│   └── terraform_data.zones
 ├── modules  +5
 │   └── hosts
 │       └── "b.example"
@@ -32,15 +34,19 @@ create  +16 outputs=5
     ├── terraform_data.accounts
     └── outputs
         └── server_configs
-update  ~7 outputs=1
+update  ~12 outputs=1
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
 │   └── terraform_data.empties_updated
 ├── every_action  ~1
 │   └── terraform_data.updated
+├── list_growth  ~1
+│   └── terraform_data.db_users
 ├── modules  ~1
 │   └── hosts
 │       └── "a.example"
+├── password_changes  ~4
+│   └── terraform_data.users  (×4)
 └── sensitive  ~3 outputs=1
     ├── terraform_data.in_list
     ├── terraform_data.in_map
@@ -72,5 +78,5 @@ forget  forget=1
     └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

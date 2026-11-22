@@ -19,6 +19,9 @@ forget_import  -/+1 import=1 forget=1
 ├── random_id.imported  (import)
 ├── random_id.imported_replaced  (replace, importing)
 └── terraform_data.forgotten  (forget)
+list_growth  +1 ~1
+├── terraform_data.db_users  (update)
+└── terraform_data.zones  (create)
 modules  +5 ~1 -1
 ├── hosts
 │   ├── "a.example"  (update)
@@ -37,6 +40,8 @@ ordinary  +3 outputs=2
 └── outputs
     ├── hosts  (create)
     └── modules  (create)
+password_changes  ~4
+└── terraform_data.users  (update ×4)
 sensitive  +1 ~3 -1 outputs=1
 ├── terraform_data.created  (create)
 ├── terraform_data.destroyed  (delete)
@@ -55,5 +60,5 @@ whole_marks  +3 outputs=1
 broken  FAILED: did not plan
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

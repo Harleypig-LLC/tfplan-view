@@ -26,7 +26,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from tfplan_view.model import MASK, Action, Change, Masked, OutputChange
+from tfplan_view.model import Action, Change, Masked, OutputChange
 from tfplan_view.summary import ACTION_ORDER, printable, quoted
 
 UNKNOWN = "(known after apply)"
@@ -207,9 +207,9 @@ def rolled_up(
 
 
 def value_text(value: Any) -> str:
-    """A scalar: :data:`~tfplan_view.model.MASK` bare, plan strings quoted."""
+    """A scalar: a mask bare, as its own marker; plan strings quoted."""
     if isinstance(value, Masked):
-        return MASK
+        return str(value)
 
     if isinstance(value, str):
         return quoted(value)
@@ -254,7 +254,7 @@ def value_nodes(
 
     # A masked value is one line, whatever shape it had.
     if isinstance(value, Masked):
-        return _line(key, MASK)
+        return _line(key, str(value))
 
     if isinstance(value, dict) or (value is None and isinstance(unknown, dict)):
         children = _map_nodes(value or {}, unknown, show_unknown)
@@ -322,9 +322,18 @@ def planned_nodes(after: Any, after_unknown: Any) -> list[Node]:
 class _Diff:
     """The differences between a masked ``before`` and ``after``."""
 
-    def __init__(self, forced: Iterable[tuple[str | int, ...]], arrow: str) -> None:
+    def __init__(
+        self,
+        forced: Iterable[tuple[str | int, ...]],
+        arrow: str,
+        unchanged: Iterable[tuple[str | int, ...]] = (),
+    ) -> None:
         self.forced = set(forced)
         self.arrow = arrow
+        self.unchanged = set(unchanged)
+        # False below a pair of list elements at different indexes, where a
+        # path names a different element on each side.
+        self.aligned = True
 
     def _tag(self, path: tuple[str | int, ...], *note: str) -> tuple[str, ...]:
         if path in self.forced:
@@ -340,6 +349,15 @@ class _Diff:
         unknown: Any,
         path: tuple[str | int, ...],
     ) -> list[Node]:
+        # Masked on both sides over equal real values: unchanged.
+        if (
+            self.aligned
+            and path in self.unchanged
+            and isinstance(before, Masked)
+            and isinstance(after, Masked)
+        ):
+            return []
+
         if unknown is True:
             return self._becomes_unknown(key, before, path)
 
@@ -425,13 +443,26 @@ class _Diff:
             olds = {item[pairing]: item for item in before}
             news = {item[pairing]: (i, item) for i, item in enumerate(after)}
 
+            # An element whose own key changed has no pair by key; one left
+            # unpaired on each side at the same index is the same element,
+            # as Terraform pairs a list's elements by index.
+            unpaired = {j: new for name, (j, new) in news.items() if name not in olds}
+            moved: set[int] = set()
+
             for i, (name, item) in enumerate(olds.items()):
+                if name not in news and i in unpaired:
+                    moved.add(i)
+                    children += self._map(None, item, unpaired[i], u(i), (*path, i))
+                    continue
+
                 if name not in news:
                     children += self._whole(item, None, "removed", (*path, i))
                     continue
 
                 j, new = news[name]
+                aligned, self.aligned = self.aligned, self.aligned and i == j
                 changed = self._map(None, item, new, u(j), (*path, j))
+                self.aligned = aligned
 
                 if changed:
                     first = _line(key_text(pairing), value_text(name), ("changed",))
@@ -439,7 +470,7 @@ class _Diff:
                     children += changed
 
             for name, (j, new) in news.items():
-                if name not in olds:
+                if name not in olds and j not in moved:
                     children += self._whole(new, u(j), "added", (*path, j))
 
         if not children:
@@ -535,61 +566,32 @@ def _pairable(value: Any) -> bool:
     return isinstance(value, str | int | float)
 
 
-def _has_masked(value: Any) -> bool:
-    if isinstance(value, Masked):
-        return True
-
-    if isinstance(value, dict):
-        return any(isinstance(k, Masked) or _has_masked(v) for k, v in value.items())
-
-    if isinstance(value, list):
-        return any(_has_masked(item) for item in value)
-
-    return False
-
-
 def difference_nodes(
     before: Any,
     after: Any,
     unknown: Any,
-    changed: Sequence[str] = (),
     forced: Iterable[tuple[str | int, ...]] = (),
     arrow: str = ARROW,
+    unchanged: Iterable[tuple[str | int, ...]] = (),
 ) -> list[Node]:
     """An update's or replace's differences, one node per attribute.
 
-    ``changed`` names the attributes that differ in the plan's own values;
-    one whose difference the masks hide is still listed, as changed.
+    A value masked on both sides shows its old marker going to its new
+    one, unless its path is in ``unchanged``: the model compared the two
+    real values and found them equal.
     """
-    diff = _Diff(forced, arrow)
+    diff = _Diff(forced, arrow, unchanged)
 
     if not isinstance(before, dict) or not isinstance(after, dict):
         return diff.nodes(None, before, after, unknown, ())
 
     unknowns = unknown if isinstance(unknown, dict) else {}
     out: list[Node] = []
-    shown: set[str] = set()
 
     for k in sorted(before.keys() | after.keys() | unknowns.keys()):
-        nodes = diff.nodes(
+        out += diff.nodes(
             key_text(k), before.get(k), after.get(k), unknowns.get(k), (k,)
         )
-
-        if nodes:
-            shown.add(k)
-            out += nodes
-
-    for k in changed:
-        old, new = before.get(k), after.get(k)
-
-        if k in shown or not (_has_masked(old) or _has_masked(new)):
-            continue
-
-        if isinstance(old, Masked) or isinstance(new, Masked):
-            out.append(_line(key_text(k), MASK, ("changed",)))
-
-        else:
-            out.append(Node(key_text(k), note=("a masked value changed",)))
 
     out.sort(key=lambda node: node.label)
 
@@ -598,23 +600,11 @@ def difference_nodes(
 
 def _detail(item: Change | OutputChange, arrow: str) -> list[Node]:
     if item.action in (Action.UPDATE, Action.REPLACE):
-        changed = item.changed if isinstance(item, Change) else ()
         forced = item.replace_paths if isinstance(item, Change) else ()
 
-        nodes = difference_nodes(
-            item.before, item.after, item.after_unknown, changed, forced, arrow
+        return difference_nodes(
+            item.before, item.after, item.after_unknown, forced, arrow, item.unchanged
         )
-
-        # An output has no attribute names to say what changed; one whose
-        # change the masks hide shows the mask.
-        if (
-            isinstance(item, OutputChange)
-            and not nodes
-            and (_has_masked(item.before) or _has_masked(item.after))
-        ):
-            return [_line(None, MASK)]
-
-        return nodes
 
     if item.action in (Action.DELETE, Action.FORGET):
         return []

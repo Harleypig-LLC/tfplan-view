@@ -725,16 +725,16 @@ def test_explain_masking_lists_each_mask_with_its_rule_and_source(capsys, write_
 
     assert status == EXIT_OK
     _, explained = out.split("\nMasked:\n")
-    address = "module.m[<masked>#1].x_thing.a"
+    address = "module.m[<masked new data>#1].x_thing.a"
     source = f"collected from {address} after.pw"
 
     assert explained.splitlines() == [
-        f"  s: {address} instance key [<masked>#1]: exact, "
+        f"  s: {address} instance key [<masked new data>#1]: exact, "
         f"collected from {address} after.label",
         f"  s: {address} value copy: exact, {source}",
         f"  s: {address} value label: mark",
         f"  s: {address} value pw: mark",
-        f"  s: {address} key tags[<masked>#1]: exact, {source}",
+        f"  s: {address} key tags[<masked new data>#1]: exact, {source}",
         f"  s: {address} value url: substring, {source}",
     ]
 
@@ -765,7 +765,7 @@ def test_explain_masking_never_shows_a_secret_its_length_or_hash(capsys, write_p
 
             # Positive control: the section is there and has something in it.
             assert "Masked:\n  s: " in out
-            assert "  c: x_thing.db[<masked>#1] instance key" in explained
+            assert "  c: x_thing.db[<masked new data>#1] instance key" in explained
             assert CANARY not in out
 
             for secret in secrets:
@@ -822,7 +822,7 @@ def test_a_masked_instance_key_renders_bare_in_the_tree_and_table(capsys, write_
     _, tree, _ = run(capsys, "--width", "200", f"s={path}")
     _, table, _ = run(capsys, "--format", "table", "--width", "200", f"s={path}")
 
-    assert "<masked>#1  (create)" in tree
-    assert '"<masked>' not in tree
-    assert "module.m[<masked>#1].x_thing.a" in table
-    assert '"<masked>' not in table
+    assert "<masked new data>#1  (create)" in tree
+    assert '"<masked new data>' not in tree
+    assert "module.m[<masked new data>#1].x_thing.a" in table
+    assert '"<masked new data>' not in table

@@ -6,7 +6,7 @@ import pytest
 
 from tfplan_view import model
 from tfplan_view.model import (
-    MASK,
+    MASK_NEW,
     Action,
     ConfigPlan,
     Masked,
@@ -275,24 +275,16 @@ def test_only_an_update_or_replace_keeps_a_before_value(tool):
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-def test_a_secret_whose_before_mark_was_lost_is_masked_by_the_after_mark(tool):
-    # Canaries 1, 2, 3 sit in before values whose before marks are gone; the
-    # after marks still cover the paths. Red if before is masked by its own
-    # marks only (no merge_marks), or not collected under the merged marks.
-    data = copy.deepcopy(raw("sensitive", tool))
-    data["variables"] = {}
+def test_each_side_is_masked_by_its_own_marks(tool):
+    # Red if before is masked with after's marks (or merged ones): the old
+    # value would read MASK_NEW, or a path only after marks would be masked
+    # in before.
+    changes = by_address(built("sensitive", tool))
+    top = changes["terraform_data.top"]
 
-    for entry in data["resource_changes"]:
-        entry["change"]["before_sensitive"] = False
-
-    for change in data["output_changes"].values():
-        change["before_sensitive"] = False
-
-    text = serialised(built("sensitive", tool, data))
-
-    for n in (1, 2, 3):
-        assert f"{CANARY}-{n}" in json.dumps(data)
-        assert f"{CANARY}-{n}" not in text
+    assert top.before["input"] == model.MASK_OLD
+    assert isinstance(top.before["input"], model.Masked)
+    assert top.after["input"] == model.MASK_NEW
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -363,9 +355,9 @@ def test_a_before_only_secret_is_masked_where_it_is_copied():
 
     assert "old-rotated-secret-1" not in text
     changes = by_address(config)
-    assert changes["x_user.a"].before == {"password": model.MASKED}
-    assert changes["x_note.b"].after == {"text": model.MASKED}
-    assert config.outputs[0].before == model.MASKED
+    assert changes["x_user.a"].before == {"password": model.MASK_OLD}
+    assert changes["x_note.b"].after == {"text": model.MASK_NEW}
+    assert config.outputs[0].before == model.MASK_OLD
 
 
 def test_a_place_masked_on_both_sides_is_noted_once():
@@ -384,19 +376,6 @@ def test_a_place_only_the_before_side_masks_is_noted():
     notes = [n for n in config.masking if n.item == "output.copy"]
 
     assert [(n.part, n.rule) for n in notes] == [("value", model.Rule.EXACT)]
-
-
-def test_merge_marks_masks_what_either_side_marks():
-    assert model.merge_marks({"a": True}, {"b": True}) == {"a": True, "b": True}
-    assert model.merge_marks([{}, {"x": True}], [{"y": True}, {}]) == [
-        {"y": True},
-        {"x": True},
-    ]
-    # Different lengths: a side with no mark yields; two marked sides mask all.
-    assert model.merge_marks([{}], [{}, {"x": True}]) == [{}, {"x": True}]
-    assert model.merge_marks([{"x": True}], [{}, {}]) == [{"x": True}]
-    assert model.merge_marks([{"x": True}], [{}, {"x": True}]) is True
-    assert model.merge_marks(False, None) is False
 
 
 def test_replace_paths_are_kept_and_cut_at_a_masked_key():
@@ -480,7 +459,7 @@ def test_by_mark_masks_every_marked_path(tool, monkeypatch):
         change = changes[entry["address"]]
         marked = list(_marked_values(change.after, entry["change"]["after_sensitive"]))
         seen += len(marked)
-        assert marked == [MASK] * len(marked), entry["address"]
+        assert marked == [MASK_NEW] * len(marked), entry["address"]
 
     # One marked after path per after-side canary (4, 5, 6, 8): a walk that
     # read nothing would pass the loop above.
@@ -488,7 +467,7 @@ def test_by_mark_masks_every_marked_path(tool, monkeypatch):
 
     [output] = config.outputs
     assert output.sensitive
-    assert output.after == MASK
+    assert output.after == MASK_NEW
 
 
 def _with_known_copies(data: dict) -> dict:
@@ -530,16 +509,16 @@ def test_by_value_masks_unmarked_copies(tool):
     assert CANARY not in serialised(config)
 
     # The unmarked copies themselves, which only this rule reaches.
-    assert changes["terraform_data.top"].after["copy"] == MASK
-    assert changes["terraform_data.in_map"].after["copy"]["secret"] == MASK
-    assert changes["terraform_data.in_list"].after["copy"][0]["token"] == MASK
+    assert changes["terraform_data.top"].after["copy"] == MASK_NEW
+    assert changes["terraform_data.in_map"].after["copy"]["secret"] == MASK_NEW
+    assert changes["terraform_data.in_list"].after["copy"][0]["token"] == MASK_NEW
     assert changes["terraform_data.in_map"].after["copy"]["plain"] == (
         "visible-map-value"
     )
 
     # Prior-side canaries copied forward are masked too, seeded by their
     # before mark.
-    assert changes["terraform_data.top"].after["output"] == MASK
+    assert changes["terraform_data.top"].after["output"] == MASK_NEW
 
 
 def _strip_marks(data: dict) -> dict:
@@ -583,7 +562,7 @@ def test_declared_sensitive_output_is_masked_without_change_marks(tool):
     [output] = built("sensitive", tool, data).outputs
 
     assert output.sensitive
-    assert output.after == MASK
+    assert output.after == MASK_NEW
 
 
 def _synthetic(
@@ -633,7 +612,7 @@ def test_by_value_masks_a_string_containing_a_long_secret():
         )
     )
 
-    assert after == {"pw": MASK, "url": MASK, "x": "plain"}
+    assert after == {"pw": MASK_NEW, "url": MASK_NEW, "x": "plain"}
 
 
 def test_a_short_password_inside_a_connection_string_is_masked():
@@ -641,7 +620,7 @@ def test_a_short_password_inside_a_connection_string_is_masked():
     dsn = f"postgres://app:{secret}@db/app"
     after = _after(_synthetic({"pw": secret, "dsn": dsn}, {"pw": True}))
 
-    assert after == {"pw": MASK, "dsn": MASK}
+    assert after == {"pw": MASK_NEW, "dsn": MASK_NEW}
 
 
 def test_a_lower_case_passphrase_inside_a_command_is_masked():
@@ -650,7 +629,7 @@ def test_a_lower_case_passphrase_inside_a_command_is_masked():
     after = _after(_synthetic({"pw": secret, "cmd": command}, {"pw": True}))
 
     assert len(secret) == 25 and not model.secret_shaped(secret)
-    assert after == {"pw": MASK, "cmd": MASK}
+    assert after == {"pw": MASK_NEW, "cmd": MASK_NEW}
 
 
 def test_a_plain_name_under_sixteen_characters_masks_equal_leaves_only():
@@ -665,7 +644,11 @@ def test_a_plain_name_under_sixteen_characters_masks_equal_leaves_only():
         )
     )
 
-    assert after == {"host": MASK, "copy": MASK, "url": "https://harleydev.com/"}
+    assert after == {
+        "host": MASK_NEW,
+        "copy": MASK_NEW,
+        "url": "https://harleydev.com/",
+    }
 
 
 def test_a_plain_name_of_sixteen_characters_masks_strings_containing_it():
@@ -677,7 +660,7 @@ def test_a_plain_name_of_sixteen_characters_masks_strings_containing_it():
         )
     )
 
-    assert after == {"host": MASK, "copy": MASK, "url": MASK}
+    assert after == {"host": MASK_NEW, "copy": MASK_NEW, "url": MASK_NEW}
 
 
 def test_a_short_secret_masks_whole_leaves_only():
@@ -685,7 +668,7 @@ def test_a_short_secret_masks_whole_leaves_only():
         _synthetic({"pin": "4821", "a": "4821", "b": "x4821x"}, {"pin": True})
     )
 
-    assert after == {"pin": MASK, "a": MASK, "b": "x4821x"}
+    assert after == {"pin": MASK_NEW, "a": MASK_NEW, "b": "x4821x"}
 
 
 def test_a_sensitive_number_matches_by_value_whatever_its_spelling():
@@ -696,43 +679,49 @@ def test_a_sensitive_number_matches_by_value_whatever_its_spelling():
         )
     )
 
-    assert after == {"n": MASK, "i": MASK, "s": MASK, "f": MASK, "o": 8081}
+    assert after == {
+        "n": MASK_NEW,
+        "i": MASK_NEW,
+        "s": MASK_NEW,
+        "f": MASK_NEW,
+        "o": 8081,
+    }
 
 
 def test_a_long_sensitive_number_masks_strings_containing_it():
     after = _after(_synthetic({"n": 123456, "t": "id-123456"}, {"n": True}))
 
-    assert after == {"n": MASK, "t": MASK}
+    assert after == {"n": MASK_NEW, "t": MASK_NEW}
 
 
 def test_a_sensitive_number_under_six_digits_masks_equal_values_only():
     after = _after(_synthetic({"n": 12345, "o": "12345", "t": "id-12345"}, {"n": True}))
 
-    assert after == {"n": MASK, "o": MASK, "t": "id-12345"}
+    assert after == {"n": MASK_NEW, "o": MASK_NEW, "t": "id-12345"}
 
 
 def test_a_sensitive_number_under_three_digits_is_not_collected():
     after = _after(_synthetic({"n": 42, "o": 42, "s": "42"}, {"n": True}))
 
-    assert after == {"n": MASK, "o": 42, "s": "42"}
+    assert after == {"n": MASK_NEW, "o": 42, "s": "42"}
 
 
 def test_a_sensitive_bool_is_masked_by_mark_only():
     after = _after(_synthetic({"b": True, "o": True, "s": "true"}, {"b": True}))
 
-    assert after == {"b": MASK, "o": True, "s": "true"}
+    assert after == {"b": MASK_NEW, "o": True, "s": "true"}
 
 
 def test_a_secret_spelling_a_bool_does_not_mask_bools():
     after = _after(_synthetic({"s": "True", "b": True, "t": "True"}, {"s": True}))
 
-    assert after == {"s": MASK, "b": True, "t": MASK}
+    assert after == {"s": MASK_NEW, "b": True, "t": MASK_NEW}
 
 
 def test_null_and_empty_secrets_mask_nothing_else():
     # A marked empty value has nothing to hide, so it stays empty rather
     # than the mask, and no other value is masked by it. Red if the blank
-    # check in _Secrets._view is dropped: a and b would be MASK.
+    # check in _Secrets._view is dropped: a and b would be MASK_NEW.
     after = _after(
         _synthetic({"a": "", "b": None, "c": "", "d": None}, {"a": True, "b": True})
     )
@@ -758,7 +747,7 @@ def test_by_value_masks_map_keys():
         )
     )
 
-    assert after == {"pw": MASK, "tags": {f"{MASK}#1": "v", "k": "v"}}
+    assert after == {"pw": MASK_NEW, "tags": {f"{MASK_NEW}#1": "v", "k": "v"}}
 
 
 def test_two_masked_keys_stay_distinct_in_after_and_after_unknown():
@@ -776,8 +765,8 @@ def test_two_masked_keys_stay_distinct_in_after_and_after_unknown():
         )
     )
 
-    assert change.after["m"] == {f"{MASK}#1": "known", f"{MASK}#2": "known"}
-    assert change.after_unknown["m"] == {f"{MASK}#1": False, f"{MASK}#2": True}
+    assert change.after["m"] == {f"{MASK_NEW}#1": "known", f"{MASK_NEW}#2": "known"}
+    assert change.after_unknown["m"] == {f"{MASK_NEW}#1": False, f"{MASK_NEW}#2": True}
 
 
 def test_list_marks_shorter_than_the_list_mask_it_whole():
@@ -787,10 +776,10 @@ def test_list_marks_shorter_than_the_list_mask_it_whole():
         )
     )
 
-    assert change.after["l"] == MASK
+    assert change.after["l"] == MASK_NEW
 
     # Its elements were collected as well, so their copies are masked.
-    assert change.after["o"] == MASK
+    assert change.after["o"] == MASK_NEW
 
 
 def test_after_unknown_under_a_mark_is_a_single_bool():
@@ -816,7 +805,7 @@ def test_after_unknown_leaves_become_bools_and_keys_are_scrubbed():
     )
 
     assert change.after_unknown == {
-        "m": {f"{MASK}#1": False, "k": False},
+        "m": {f"{MASK_NEW}#1": False, "k": False},
         "l": [True, False],
     }
 
@@ -831,11 +820,11 @@ def test_sensitive_module_variable_default_is_collected():
         }
     }
 
-    assert _after(data) == {"x": MASK}
+    assert _after(data) == {"x": MASK_NEW}
 
 
 def test_marks_that_disagree_with_the_value_mask_it_whole():
-    assert _after(_synthetic({"v": "plain-value"}, {"v": [True]})) == {"v": MASK}
+    assert _after(_synthetic({"v": "plain-value"}, {"v": [True]})) == {"v": MASK_NEW}
 
 
 def test_the_model_holds_no_reference_into_the_plan():
@@ -1139,7 +1128,7 @@ def _masked_and_plain(value):
     """Every string leaf and map key equal to a mask's text, with its type."""
     if isinstance(value, dict):
         for key, item in value.items():
-            if key.startswith(MASK):
+            if key.startswith(MASK_NEW):
                 yield key
 
             yield from _masked_and_plain(item)
@@ -1148,7 +1137,7 @@ def _masked_and_plain(value):
         for item in value:
             yield from _masked_and_plain(item)
 
-    elif isinstance(value, str) and value == MASK:
+    elif isinstance(value, str) and value == MASK_NEW:
         yield value
 
 
@@ -1162,7 +1151,7 @@ def test_every_masked_value_carries_the_marker(case, tool):
         for leaf in _masked_and_plain(item.after)
     ]
 
-    # No fixture holds the text "<masked>" itself, so every hit is a mask.
+    # No fixture holds the text "<masked new data>" itself, so every hit is a mask.
     assert all(isinstance(leaf, Masked) for leaf in found)
 
     if case == "sensitive":
@@ -1176,7 +1165,7 @@ def test_by_value_and_key_masks_carry_the_marker():
                 "pw": "hunter22",
                 "copy": "hunter22",
                 "tags": {"hunter22": "v"},
-                "real": "<masked>",
+                "real": "<masked new data>",
             },
             {"pw": True},
         )
@@ -1185,7 +1174,7 @@ def test_by_value_and_key_masks_carry_the_marker():
     assert isinstance(after["pw"], Masked)
     assert isinstance(after["copy"], Masked)
     assert all(isinstance(key, Masked) for key in after["tags"])
-    assert after["real"] == MASK
+    assert after["real"] == MASK_NEW
     assert not isinstance(after["real"], Masked)
 
 
@@ -1193,7 +1182,7 @@ def test_the_marker_survives_a_dump_as_plain_text():
     config = built("sensitive")
     dumped = json.loads(config.model_dump_json())
 
-    assert MASK in json.dumps(dumped)
+    assert MASK_NEW in json.dumps(dumped)
     assert config == built("sensitive")
 
 
@@ -1340,18 +1329,18 @@ def test_an_instance_key_is_masked_by_the_value_rule():
 
     # Numbered by first appearance, not by sorting the originals: sorted,
     # 100 would be #1.
-    assert addresses[0].module == (("m", f"{MASK}#1"),)
-    assert addresses[0].full == f"module.m[{MASK}#1].x_thing.b"
-    assert addresses[2].index == f"{MASK}#2"
-    assert addresses[3].index == f"{MASK}#1"
+    assert addresses[0].module == (("m", f"{MASK_NEW}#1"),)
+    assert addresses[0].full == f"module.m[{MASK_NEW}#1].x_thing.b"
+    assert addresses[2].index == f"{MASK_NEW}#2"
+    assert addresses[3].index == f"{MASK_NEW}#1"
 
     # "example" is a plain name under 16 characters: equal keys only.
     assert addresses[1].module == (("m", "b.example"),)
     assert addresses[1].full == 'module.m["b.example"].x_thing.c'
 
     # A key embedding a secret-shaped value is masked by substring.
-    assert addresses[4].index == f"{MASK}#3"
-    assert addresses[4].full == f"x_thing.f[{MASK}#3]"
+    assert addresses[4].index == f"{MASK_NEW}#3"
+    assert addresses[4].full == f"x_thing.f[{MASK_NEW}#3]"
     assert all(
         isinstance(key, Masked)
         for key in (addresses[0].module[0][1], addresses[2].index)
@@ -1367,15 +1356,15 @@ def _moved(previous: str) -> dict:
 @pytest.mark.parametrize(
     ("previous", "shown"),
     [
-        ('x_thing.old["a.example"]', f"x_thing.old[{MASK}#1]"),
+        ('x_thing.old["a.example"]', f"x_thing.old[{MASK_NEW}#1]"),
         (
             'module.m["a.example"].data.x_thing.old',
-            f"module.m[{MASK}#1].data.x_thing.old",
+            f"module.m[{MASK_NEW}#1].data.x_thing.old",
         ),
-        ('x_thing.old["k-TOKEN-0123456789ab"]', f"x_thing.old[{MASK}#1]"),
+        ('x_thing.old["k-TOKEN-0123456789ab"]', f"x_thing.old[{MASK_NEW}#1]"),
         (
             'module.m["8080"].x_thing.old[8080]',
-            f"module.m[{MASK}#1].x_thing.old[{MASK}#2]",
+            f"module.m[{MASK_NEW}#1].x_thing.old[{MASK_NEW}#2]",
         ),
         ('x_thing.old["b.example"]', 'x_thing.old["b.example"]'),
         ("x_thing.old", "x_thing.old"),
@@ -1390,7 +1379,7 @@ def test_a_previous_address_masks_its_keys_as_an_address_does(previous, shown):
     assert move.previous_address == shown
 
     parts = [n.part for n in config.masking if n.item == move.address.full]
-    assert parts == ["previous address"] * shown.count(MASK)
+    assert parts == ["previous address"] * shown.count(MASK_NEW)
 
 
 def test_a_previous_address_never_shows_a_key_the_current_one_masks():
@@ -1404,15 +1393,15 @@ def test_a_previous_address_never_shows_a_key_the_current_one_masks():
         Plan("x", _with_entries({"label": "a.example"}, move))
     ).changes
 
-    assert change.address.index == f"{MASK}#1"
-    assert change.previous_address == f"x_thing.old[{MASK}#1]"
+    assert change.address.index == f"{MASK_NEW}#1"
+    assert change.previous_address == f"x_thing.old[{MASK_NEW}#1]"
 
 
 def test_a_previous_address_that_does_not_parse_is_masked_whole():
     config = build_config(Plan("x", _with_entries({}, _moved("not an address"))))
     [move] = [c for c in config.changes if c.action == Action.MOVE]
 
-    assert move.previous_address == MASK
+    assert move.previous_address == MASK_NEW
     assert isinstance(move.previous_address, Masked)
     assert [n.rule for n in config.masking] == [model.Rule.UNPARSED]
 
@@ -1506,7 +1495,7 @@ def test_every_mask_is_noted_with_its_rule_and_never_its_value():
         ("value", ("pin",), model.Rule.MARK),
         ("value", ("copy",), model.Rule.EXACT),
         ("value", ("url",), model.Rule.SUBSTRING),
-        ("key", ("tags", f"{MASK}#1"), model.Rule.EXACT),
+        ("key", ("tags", f"{MASK_NEW}#1"), model.Rule.EXACT),
     }
 
     by_value = [n for n in notes if n.rule != model.Rule.MARK]
@@ -1528,7 +1517,7 @@ def test_a_note_source_masks_a_secret_key_on_its_path():
     [copy_note] = [n for n in notes if n.path == ("copy",)]
     assert copy_note.source is not None
 
-    assert copy_note.source.path == ("m", MASK)
+    assert copy_note.source.path == ("m", MASK_NEW)
     assert isinstance(copy_note.source.path[1], Masked)
     assert secret not in json.dumps([n.model_dump() for n in notes])
 
@@ -1568,7 +1557,7 @@ def test_a_dropped_entry_with_a_masked_key_is_noted():
 
     assert [c.address.full for c in config.changes] == ["x_thing.a"]
     assert [(n.item, n.part) for n in config.masking if n.rule != model.Rule.MARK] == [
-        (f"x_thing.quiet[{MASK}#1]", "instance key")
+        (f"x_thing.quiet[{MASK_NEW}#1]", "instance key")
     ]
 
 
@@ -1607,7 +1596,7 @@ def test_a_whole_marked_output_masks_but_collects_nothing(tool):
     assert set(change["after"]) == {"a.example", "b.example"}
 
     [output] = config.outputs
-    assert output.after == MASK
+    assert output.after == MASK_NEW
 
     # Its leaves were not collected, so the same names elsewhere show.
     for key in ("a.example", "b.example"):
@@ -1624,7 +1613,7 @@ def test_a_whole_marked_output_masks_but_collects_nothing(tool):
     assert accounts["sizes"] == ["g6-standard-2", "g6-nanode-1"]
 
     # The scalar secret is collected: marked, and in its unmarked copy.
-    assert host.after["input"]["password"] == MASK
+    assert host.after["input"]["password"] == MASK_NEW
     assert isinstance(accounts["login"], Masked)
     assert CANARY in json.dumps(data)
     assert CANARY not in serialised(config)
@@ -1664,7 +1653,7 @@ def test_an_output_masked_whole_collects_no_container(value, marks):
     )
     config = build_config(Plan("x", data))
 
-    assert config.outputs[0].after == MASK
+    assert config.outputs[0].after == MASK_NEW
     assert config.changes[0].after == {"user": "admin", "host": "a.example"}
 
 
@@ -1675,7 +1664,7 @@ def test_a_scalar_output_marked_whole_is_still_collected():
         True,
     )
 
-    assert _after(data) == {"copy": MASK, "url": MASK}
+    assert _after(data) == {"copy": MASK_NEW, "url": MASK_NEW}
 
 
 @pytest.mark.parametrize(
@@ -1690,7 +1679,7 @@ def test_a_resource_collects_every_container_it_marks(marks):
         "copy": "hunter22",
     }
 
-    assert _after(_synthetic(after, marks))["copy"] == MASK
+    assert _after(_synthetic(after, marks))["copy"] == MASK_NEW
 
 
 def test_a_set_marked_whole_collects_its_tokens():
@@ -1701,7 +1690,7 @@ def test_a_set_marked_whole_collects_its_tokens():
         _synthetic({"x": ["plain", token], "computed": f"Bearer {token}"}, {"x": True})
     )
 
-    assert after == {"x": MASK, "computed": MASK}
+    assert after == {"x": MASK_NEW, "computed": MASK_NEW}
 
 
 def test_an_object_variables_secret_is_masked_wherever_it_appears():
@@ -1716,7 +1705,7 @@ def test_an_object_variables_secret_is_masked_wherever_it_appears():
     data["variables"] = {"o": {"value": {"pw": "object-secret-1"}}}
     data["configuration"]["root_module"]["variables"] = {"o": {"sensitive": True}}
 
-    assert _after(data) == {"a": MASK, "url": MASK, "k": {f"{MASK}#1": "v"}}
+    assert _after(data) == {"a": MASK_NEW, "url": MASK_NEW, "k": {f"{MASK_NEW}#1": "v"}}
 
 
 def test_a_container_default_of_a_sensitive_variable_is_collected():
@@ -1725,4 +1714,4 @@ def test_a_container_default_of_a_sensitive_variable_is_collected():
         "o": {"sensitive": True, "default": ["default-secret-9"]}
     }
 
-    assert _after(data) == {"a": MASK}
+    assert _after(data) == {"a": MASK_NEW}

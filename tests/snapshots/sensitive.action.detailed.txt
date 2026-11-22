@@ -4,20 +4,24 @@ create  +1
         └── input
             └── nested
                 └── deeper
-                    └── <masked>
+                    └── <masked new data>
 update  ~3 outputs=1
 └── sensitive  ~3 outputs=1
     ├── terraform_data.in_list
-    │   ├── input  (a masked value changed)
+    │   ├── input
+    │   │   └── -
+    │   │       ├── name = "first"  (changed)
+    │   │       └── token = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.in_map
-    │   ├── input  (a masked value changed)
+    │   ├── input
+    │   │   └── secret = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
     ├── terraform_data.top
-    │   ├── input = <masked>  (changed)
-    │   └── output = <masked> → (known after apply)
+    │   ├── input = <masked old data> → <masked new data>
+    │   └── output = <masked old data> → (known after apply)
     └── outputs
-        └── secret_out = <masked>
+        └── secret_out = <masked old data> → <masked new data>
 delete  -1
 └── sensitive  -1
     └── terraform_data.destroyed
