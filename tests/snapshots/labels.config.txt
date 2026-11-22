@@ -1,0 +1,8 @@
+labels  +1 ~3
+├── boot_disk
+│   ├── -  (update)
+│   └── -  (create)
+├── terraform_data.firewall  (update)
+└── terraform_data.vault_rules  (update)
+
+Summary: 0 failed; 1 with changes (+1 ~3); 0 clean

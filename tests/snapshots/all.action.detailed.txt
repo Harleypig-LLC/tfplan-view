@@ -1,4 +1,4 @@
-create  +17 outputs=5
+create  +18 outputs=5
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
 │   │   ├── directory_permission = 0777
@@ -15,6 +15,12 @@ create  +17 outputs=5
 ├── every_action  +1
 │   └── terraform_data.created
 │       └── input = new
+├── labels  +1
+│   └── boot_disk
+│       └── -
+│           └── input
+│               ├── label = boot-b
+│               └── size = 20
 ├── list_growth  +1
 │   └── terraform_data.zones
 │       └── harleydev.com
@@ -93,7 +99,7 @@ create  +17 outputs=5
     │           └── g6-nanode-1
     └── outputs
         └── server_configs = <masked new data>
-update  ~12 outputs=1
+update  ~15 outputs=1
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
 │   │   ├── input = known-before → (known after apply)
@@ -106,6 +112,27 @@ update  ~12 outputs=1
 │   └── terraform_data.updated
 │       ├── input = v1 → v2
 │       └── output = v1 → (known after apply)
+├── labels  ~3
+│   ├── boot_disk
+│   │   └── -
+│   │       ├── input
+│   │       │   └── size = 10 → 20
+│   │       └── output = (known after apply)  (was set)
+│   ├── terraform_data.firewall
+│   │   ├── input
+│   │   │   └── inbound
+│   │   │       ├── - http → https
+│   │   │       └── - mariadb  (added)
+│   │   │           └── ports = 3306
+│   │   └── output = (known after apply)  (was set)
+│   └── terraform_data.vault_rules
+│       ├── input
+│       │   ├── - <masked new data>
+│       │   │   ├── name = b  (changed)
+│       │   │   └── ports = 8201 → 8301
+│       │   └── - <masked old data> → <masked new data>
+│       │       └── name = c  (changed)
+│       └── output = (known after apply)  (was set)
 ├── list_growth  ~1
 │   └── terraform_data.db_users
 │       ├── input
@@ -226,5 +253,5 @@ forget  forget=1
     └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

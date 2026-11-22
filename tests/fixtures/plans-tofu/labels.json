@@ -1,0 +1,694 @@
+{
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.opentofu.org/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.opentofu.org/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      },
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "module_calls": {
+        "boot_disk": {
+          "count_expression": {
+            "references": [
+              "local.boots"
+            ]
+          },
+          "expressions": {
+            "label": {
+              "references": [
+                "local.boots",
+                "count.index"
+              ]
+            },
+            "size": {
+              "constant_value": 20
+            }
+          },
+          "module": {
+            "resources": [
+              {
+                "address": "terraform_data.this",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.label",
+                      "var.size"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "this",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              }
+            ],
+            "variables": {
+              "label": {
+                "required": true,
+                "type": "string"
+              },
+              "size": {
+                "required": true,
+                "type": "number"
+              }
+            }
+          },
+          "source": "../modules/boot"
+        }
+      },
+      "resources": [
+        {
+          "address": "terraform_data.firewall",
+          "expressions": {
+            "input": {
+              "constant_value": {
+                "inbound": [
+                  {
+                    "label": "ssh",
+                    "ports": "22"
+                  },
+                  {
+                    "label": "https",
+                    "ports": "80"
+                  },
+                  {
+                    "label": "mariadb",
+                    "ports": "3306"
+                  }
+                ]
+              }
+            }
+          },
+          "mode": "managed",
+          "name": "firewall",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.vault_rules",
+          "expressions": {
+            "input": {}
+          },
+          "mode": "managed",
+          "name": "vault_rules",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ]
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.boot_disk[0]",
+          "resources": [
+            {
+              "address": "module.boot_disk[0].terraform_data.this",
+              "mode": "managed",
+              "name": "this",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {},
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "input": {
+                  "label": "boot-a",
+                  "size": 20
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        },
+        {
+          "address": "module.boot_disk[1]",
+          "resources": [
+            {
+              "address": "module.boot_disk[1].terraform_data.this",
+              "mode": "managed",
+              "name": "this",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {},
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "label": "boot-b",
+                  "size": 20
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "address": "terraform_data.firewall",
+          "mode": "managed",
+          "name": "firewall",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": {
+              "inbound": [
+                {},
+                {},
+                {}
+              ]
+            },
+            "output": {}
+          },
+          "type": "terraform_data",
+          "values": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "input": {
+              "inbound": [
+                {
+                  "label": "ssh",
+                  "ports": "22"
+                },
+                {
+                  "label": "https",
+                  "ports": "80"
+                },
+                {
+                  "label": "mariadb",
+                  "ports": "3306"
+                }
+              ]
+            },
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.vault_rules",
+          "mode": "managed",
+          "name": "vault_rules",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": [
+              {
+                "label": true
+              },
+              {
+                "label": true
+              },
+              {
+                "label": true
+              }
+            ],
+            "output": []
+          },
+          "type": "terraform_data",
+          "values": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "input": [
+              {
+                "label": "SENSITIVE-CANARY-30",
+                "name": "a",
+                "ports": "8200"
+              },
+              {
+                "label": "SENSITIVE-CANARY-31",
+                "name": "b",
+                "ports": "8301"
+              },
+              {
+                "label": "SENSITIVE-CANARY-33",
+                "name": "c",
+                "ports": "8202"
+              }
+            ],
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.13.9",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {
+            "address": "module.boot_disk[0]",
+            "resources": [
+              {
+                "address": "module.boot_disk[0].terraform_data.this",
+                "mode": "managed",
+                "name": "this",
+                "provider_name": "terraform.io/builtin/terraform",
+                "schema_version": 0,
+                "sensitive_values": {
+                  "input": {},
+                  "output": {}
+                },
+                "type": "terraform_data",
+                "values": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "input": {
+                    "label": "boot-a",
+                    "size": 10
+                  },
+                  "output": {
+                    "label": "boot-a",
+                    "size": 10
+                  },
+                  "triggers_replace": null
+                }
+              }
+            ]
+          }
+        ],
+        "resources": [
+          {
+            "address": "terraform_data.firewall",
+            "mode": "managed",
+            "name": "firewall",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {
+              "input": {
+                "inbound": [
+                  {},
+                  {}
+                ]
+              },
+              "output": {
+                "inbound": [
+                  {},
+                  {}
+                ]
+              }
+            },
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "input": {
+                "inbound": [
+                  {
+                    "label": "ssh",
+                    "ports": "22"
+                  },
+                  {
+                    "label": "http",
+                    "ports": "80"
+                  }
+                ]
+              },
+              "output": {
+                "inbound": [
+                  {
+                    "label": "ssh",
+                    "ports": "22"
+                  },
+                  {
+                    "label": "http",
+                    "ports": "80"
+                  }
+                ]
+              },
+              "triggers_replace": null
+            }
+          },
+          {
+            "address": "terraform_data.vault_rules",
+            "mode": "managed",
+            "name": "vault_rules",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {
+              "input": [
+                {
+                  "label": true
+                },
+                {
+                  "label": true
+                },
+                {
+                  "label": true
+                }
+              ],
+              "output": [
+                {},
+                {},
+                {}
+              ]
+            },
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "input": [
+                {
+                  "label": "SENSITIVE-CANARY-30",
+                  "name": "a",
+                  "ports": "8200"
+                },
+                {
+                  "label": "SENSITIVE-CANARY-31",
+                  "name": "b",
+                  "ports": "8201"
+                },
+                {
+                  "label": "SENSITIVE-CANARY-32",
+                  "name": "c",
+                  "ports": "8202"
+                }
+              ],
+              "output": [
+                {
+                  "label": "SENSITIVE-CANARY-30",
+                  "name": "a",
+                  "ports": "8200"
+                },
+                {
+                  "label": "SENSITIVE-CANARY-31",
+                  "name": "b",
+                  "ports": "8201"
+                },
+                {
+                  "label": "SENSITIVE-CANARY-32",
+                  "name": "c",
+                  "ports": "8202"
+                }
+              ],
+              "triggers_replace": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.firewall",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "input": {
+            "inbound": [
+              {
+                "label": "ssh",
+                "ports": "22"
+              },
+              {
+                "label": "https",
+                "ports": "80"
+              },
+              {
+                "label": "mariadb",
+                "ports": "3306"
+              }
+            ]
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "inbound": [
+              {},
+              {},
+              {}
+            ]
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "input": {
+            "inbound": [
+              {},
+              {},
+              {}
+            ]
+          },
+          "output": true
+        },
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "input": {
+            "inbound": [
+              {
+                "label": "ssh",
+                "ports": "22"
+              },
+              {
+                "label": "http",
+                "ports": "80"
+              }
+            ]
+          },
+          "output": {
+            "inbound": [
+              {
+                "label": "ssh",
+                "ports": "22"
+              },
+              {
+                "label": "http",
+                "ports": "80"
+              }
+            ]
+          },
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": {
+            "inbound": [
+              {},
+              {}
+            ]
+          },
+          "output": {
+            "inbound": [
+              {},
+              {}
+            ]
+          }
+        }
+      },
+      "mode": "managed",
+      "name": "firewall",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.vault_rules",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "input": [
+            {
+              "label": "SENSITIVE-CANARY-30",
+              "name": "a",
+              "ports": "8200"
+            },
+            {
+              "label": "SENSITIVE-CANARY-31",
+              "name": "b",
+              "ports": "8301"
+            },
+            {
+              "label": "SENSITIVE-CANARY-33",
+              "name": "c",
+              "ports": "8202"
+            }
+          ],
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": [
+            {
+              "label": true
+            },
+            {
+              "label": true
+            },
+            {
+              "label": true
+            }
+          ],
+          "output": []
+        },
+        "after_unknown": {
+          "input": [
+            {},
+            {},
+            {}
+          ],
+          "output": true
+        },
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "input": [
+            {
+              "label": "SENSITIVE-CANARY-30",
+              "name": "a",
+              "ports": "8200"
+            },
+            {
+              "label": "SENSITIVE-CANARY-31",
+              "name": "b",
+              "ports": "8201"
+            },
+            {
+              "label": "SENSITIVE-CANARY-32",
+              "name": "c",
+              "ports": "8202"
+            }
+          ],
+          "output": [
+            {
+              "label": "SENSITIVE-CANARY-30",
+              "name": "a",
+              "ports": "8200"
+            },
+            {
+              "label": "SENSITIVE-CANARY-31",
+              "name": "b",
+              "ports": "8201"
+            },
+            {
+              "label": "SENSITIVE-CANARY-32",
+              "name": "c",
+              "ports": "8202"
+            }
+          ],
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": [
+            {
+              "label": true
+            },
+            {
+              "label": true
+            },
+            {
+              "label": true
+            }
+          ],
+          "output": [
+            {},
+            {},
+            {}
+          ]
+        }
+      },
+      "mode": "managed",
+      "name": "vault_rules",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.boot_disk[0].terraform_data.this",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": {
+            "label": "boot-a",
+            "size": 20
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "input": {},
+          "output": true
+        },
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": {
+            "label": "boot-a",
+            "size": 10
+          },
+          "output": {
+            "label": "boot-a",
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": {},
+          "output": {}
+        }
+      },
+      "mode": "managed",
+      "module_address": "module.boot_disk[0]",
+      "name": "this",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.boot_disk[1].terraform_data.this",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "label": "boot-b",
+            "size": 20
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.boot_disk[1]",
+      "name": "this",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.13.9",
+  "timestamp": "2000-01-01T00:00:00Z"
+}

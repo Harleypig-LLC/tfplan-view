@@ -19,6 +19,12 @@ forget_import  -/+1 import=1 forget=1
 ├── random_id.imported  (import)
 ├── random_id.imported_replaced  (replace, importing)
 └── terraform_data.forgotten  (forget)
+labels  +1 ~3
+├── boot_disk
+│   ├── -  (update)
+│   └── -  (create)
+├── terraform_data.firewall  (update)
+└── terraform_data.vault_rules  (update)
 list_growth  +1 ~1
 ├── terraform_data.db_users  (update)
 └── terraform_data.zones  (create)
@@ -60,5 +66,5 @@ whole_marks  +3 outputs=1
 broken  FAILED: did not plan
 
 Summary: 1 failed (broken);
-         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

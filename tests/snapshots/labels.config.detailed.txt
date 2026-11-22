@@ -1,0 +1,27 @@
+labels  +1 ~3
+├── boot_disk
+│   ├── -  (update)
+│   │   ├── input
+│   │   │   └── size = 10 → 20
+│   │   └── output = (known after apply)  (was set)
+│   └── -  (create)
+│       └── input
+│           ├── label = boot-b
+│           └── size = 20
+├── terraform_data.firewall  (update)
+│   ├── input
+│   │   └── inbound
+│   │       ├── - http → https
+│   │       └── - mariadb  (added)
+│   │           └── ports = 3306
+│   └── output = (known after apply)  (was set)
+└── terraform_data.vault_rules  (update)
+    ├── input
+    │   ├── - <masked new data>
+    │   │   ├── name = b  (changed)
+    │   │   └── ports = 8201 → 8301
+    │   └── - <masked old data> → <masked new data>
+    │       └── name = c  (changed)
+    └── output = (known after apply)  (was set)
+
+Summary: 0 failed; 1 with changes (+1 ~3); 0 clean

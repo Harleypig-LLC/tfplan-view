@@ -625,6 +625,71 @@ def test_a_label_masked_on_both_sides_and_equal_shows_no_arrow():
     assert lines[1] == "    └── - <masked new data>  (update)"
 
 
+# A list element's label masked on both sides goes through _Diff._map. A
+# masked label cannot pair, so these elements pair by name, and a changed
+# element carries its `name = …  (changed)` line.
+_RULES_PATH = ("rules", 0, "label")
+
+
+def _masked_rules(before, after, unchanged=(_RULES_PATH,)):
+    return tree(
+        change(
+            action=Action.UPDATE, before={"rules": before}, after={"rules": after}
+        ).model_copy(update={"unchanged": unchanged}),
+        detailed=True,
+    )
+
+
+def test_an_element_whose_equal_masked_label_is_all_it_has_changed_is_left_out():
+    # Red if the model's equal-masks finding is ignored for an element's
+    # label: `a` would read as relabelled and be drawn.
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD}, {"name": "b", "v": 1}],
+        [{"name": "a", "label": MASKED}, {"name": "b", "v": 2}],
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── -",
+        "            ├── name = b  (changed)",
+        "            └── v = 1 → 2",
+    ]
+
+
+def test_an_element_whose_equal_masked_label_kept_shows_only_what_changed():
+    # Red if the equal-masks finding is ignored (an arrow on the node), or
+    # a masked label stops naming the element (a bare `-`).
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD, "v": 1}],
+        [{"name": "a", "label": MASKED, "v": 2}],
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── - <masked new data>",
+        "            ├── name = a  (changed)",
+        "            └── v = 1 → 2",
+    ]
+
+
+def test_an_element_whose_masked_label_changed_shows_old_to_new():
+    # Red if every label masked on both sides is taken as equal.
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD}],
+        [{"name": "a", "label": MASKED}],
+        unchanged=(),
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── - <masked old data> → <masked new data>",
+        "            └── name = a  (changed)",
+    ]
+
+
 @pytest.mark.parametrize(
     ("label", "shown"),
     [
@@ -1085,3 +1150,63 @@ def test_a_renamed_element_pairs_by_index_and_shows_only_the_name():
     assert "name = b.example → b.renamed" in block
     assert "(added)" not in block
     assert "(removed)" not in block
+
+
+# --- labelled elements and a module count, as Terraform emits them (#41) --
+
+
+def _block(text, start, end="\n├── "):
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_names_list_elements_by_label(tool):
+    # Red if a real plan's labelled elements are not named, or a
+    # relabelled element is removed and added rather than paired by index.
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "── terraform_data.firewall  (update)\n")
+
+    assert "├── - http → https\n" in block
+    assert "└── - mariadb  (added)\n" in block
+    assert "ports = 3306" in block
+    assert "label =" not in block
+    assert "- ssh" not in block
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_masked_labels_show_only_what_changed(tool):
+    # Red if the model's equal-masks finding does not reach a list
+    # element's label (`a` would be drawn, `b` would carry an arrow), or if
+    # it always finds them equal (`c` would read unchanged).
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "── terraform_data.vault_rules  (update)\n", "\n\n")
+
+    assert block.splitlines()[:6] == [
+        "    ├── input",
+        "    │   ├── - <masked new data>",
+        "    │   │   ├── name = b  (changed)",
+        "    │   │   └── ports = 8201 → 8301",
+        "    │   └── - <masked old data> → <masked new data>",
+        "    │       └── name = c  (changed)",
+    ]
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_module_count_instance_is_the_resource(tool):
+    # Red if the lone resource in a module's count instance keeps a node of
+    # its own under the instance. terraform_data has no top-level
+    # `label`, so the instance stays `-`: no pinned provider has a
+    # resource with one (tests/fixtures/README.md, `labels`).
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "├── boot_disk\n")
+
+    assert block.splitlines() == [
+        "│   ├── -  (update)",
+        "│   │   ├── input",
+        "│   │   │   └── size = 10 → 20",
+        "│   │   └── output = (known after apply)  (was set)",
+        "│   └── -  (create)",
+        "│       └── input",
+        "│           ├── label = boot-b",
+        "│           └── size = 20",
+    ]
