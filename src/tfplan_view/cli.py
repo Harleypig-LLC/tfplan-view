@@ -26,7 +26,7 @@ PROG = "tfplan-view"
 SOURCE_HELP = """\
 SOURCE is one of:
   NAME=PATH   plan JSON from `terraform show -json` (or `tofu show -json`)
-  NAME=!      that config failed to plan (rendered as failed, never as clean)
+  NAME=!      that config failed to plan (rendered as failed, never as no change)
   DIR         each DIR/<name>.json is a plan; DIR/<name>.failed marks a failure
 
 Every plan is the JSON `show -json` prints, not the saved plan file from
@@ -79,7 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="show output changes in the tree; without it they are only "
         "counted (outputs=N); the table always shows them, and "
-        "--interactive starts with them shown (its o key toggles them)",
+        "--interactive starts with them shown only when it is given (its "
+        "o key toggles them)",
     )
 
     parser.add_argument(

@@ -33,6 +33,7 @@ Without the extra, `--interactive` exits 2 and names the command to run:
 | `q` | quit |
 | up, down | move the cursor |
 | shift+left | move to the parent |
+| shift+right | move to the parent's next sibling |
 | shift+up, shift+down | move to the previous or next sibling |
 | space, enter | open or close the branch under the cursor |
 | click | open or close the branch clicked |
@@ -60,7 +61,7 @@ with shift held.
 
 The tree reads exactly as the printed tree does with `--detailed`: the
 same object paths, the same labels and the same values and differences
-(see *What it shows* in the README). It always shows the values, so
+(see [What it shows](output.md)). It always shows the values, so
 `--detailed` changes nothing here and is still accepted.
 
 - **Grouped by config**: the configs with changes first, in the order
@@ -88,8 +89,9 @@ tree above it and the key menu under it, and no line sets it apart.
 ## Secrets and plan text
 
 The interface is built from the same masked model as every other output,
-so a secret shows as `<masked new data>` here too; *Plans contain secrets* in
-the README says what is masked and what cannot be.
+so a secret shows as `<masked old data>` or `<masked new data>` here too;
+[Plans contain secrets](secrets.md) says what is masked and what cannot
+be.
 
 Every string from a plan is shown as written. A plan value that looks like
 Textual markup, such as `[bold]`, appears as those characters rather than
