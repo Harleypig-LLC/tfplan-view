@@ -91,6 +91,7 @@ uv run pytest                # tests
 uv run ruff check .          # lint
 uv run ruff format --check . # format
 pre-commit install           # run the hooks on every commit
+pre-commit run --config .pre-commit-config-fix.yaml --all-files  # fix
 ```
 
 CI runs the tests and ruff on Python 3.11 and 3.14 for every pull request

@@ -1,6 +1,7 @@
-# Run on every commit. ruff checks only: fix with `uv run ruff format .` and
-# `uv run ruff check --fix .`. The two whitespace hooks fix in place and fail
-# the commit so the fix can be reviewed and restaged.
+# Run on every commit, check only. Fix with the fix config:
+#   pre-commit run --config .pre-commit-config-fix.yaml --all-files
+# The two whitespace hooks still fix in place and fail the commit so the fix
+# can be reviewed and restaged.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
