@@ -1,19 +1,21 @@
-"""Render configs as a compact tree, nested by group and module address.
+"""Render configs as a tree, each address a path into one object.
 
-Compact (the default) lists each module level's resources in brackets on
-that level's line::
+Compact (the default) shows each change at the top-level module call, its
+key and one level more, with the actions it rolls up::
 
     servers  +6 ~1
-    ├── create
-    │   └── hosts
-    │       └── b.example  [boot_disk, firewall, instance]
-    └── update
-        └── hosts
-            └── a.example  [instance: input, output]
+    └── hosts
+        ├── "a.example"
+        │   └── instance  (update)
+        └── "b.example"
+            ├── boot_disk  (create)
+            └── firewall  (create)
 
-Detailed puts each resource on a line of its own, with its known planned
-values under it. What is shown, and in what order, is
-:mod:`tfplan_view.summary`'s; this module only lays it out.
+A node that rolls up several changes counts them, as ``(create`` followed
+by a multiplication sign and the count.
+
+Detailed hangs the values under each change. What a node is, and what it
+shows, is :mod:`tfplan_view.object_tree`'s; this module only draws it.
 """
 
 from __future__ import annotations
@@ -22,20 +24,25 @@ import re
 from collections.abc import Sequence
 
 from tfplan_view.model import ConfigPlan
+from tfplan_view.object_tree import (
+    ARROW,
+    ASCII_ARROW,
+    TIMES,
+    Node,
+    Tag,
+    crowded_instances,
+    object_tree,
+)
 from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.style import visible_width as _visible
 from tfplan_view.summary import (
     Bucket,
-    Entry,
     Group,
     GroupBy,
-    PathNode,
     encodable,
     group_configs,
-    known_values,
     printable,
     summarize,
-    value_text,
 )
 
 # (branch, last branch, continuation, last continuation)
@@ -44,15 +51,15 @@ ASCII_GLYPHS = ("|-- ", "`-- ", "|   ", "    ")
 
 GAP = "  "
 
-# The width brackets wrap to when the caller names none.
+# What --ascii draws for the multiplication sign of a count.
+ASCII_TIMES = "x"
+
+# The width lines wrap to when the caller names none.
 DEFAULT_WIDTH = 80
 
-# Where a bracket may break: after the separator between entries, between
-# an entry's attributes, or after its name's colon.
+# Where a node's parenthesised part may break: after the separator between
+# two tags or two flags, or after a flag's colon.
 _BREAK = re.compile(r"(?<=[,;:] )")
-
-# A drawn node: its label, the bracket that follows it (or ""), its children.
-_Node = tuple[str, str, list["_Node"]]
 
 
 def render_tree(
@@ -67,22 +74,25 @@ def render_tree(
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
 
-    A bracket that would run past ``width`` terminal columns wraps, its
-    continuation lines indented under the bracket, and so does the summary
-    line, after a ``;``. Nothing else wraps; an entry longer than the room
-    left stays whole. ``None`` wraps nothing. With ``encoding`` set, what
-    it cannot write is escaped (:func:`~tfplan_view.summary.encodable`)
-    before anything is measured.
+    A node's parenthesised part that would run past ``width`` terminal
+    columns wraps at its separators, its continuation lines indented under
+    the opening parenthesis, and so does the summary line, after a ``;``.
+    A node's label and a value never wrap, and a part longer than the room
+    left stays whole. ``None`` wraps nothing. With ``encoding``
+    set, what it cannot write is escaped
+    (:func:`~tfplan_view.summary.encodable`) before anything is measured.
     """
     style = Style(color)
     glyphs = ASCII_GLYPHS if ascii else UNICODE_GLYPHS
+    times, arrow = (ASCII_TIMES, ASCII_ARROW) if ascii else (TIMES, ARROW)
+    crowded = {c.name: crowded_instances(c.changes) for c in configs}
 
     lines: list[str] = []
 
     for top in group_configs(configs, group):
-        label, _, children = _group_node(top, detailed, style)
+        label, children = _group_node(top, detailed, style, crowded, arrow)
         lines.append(encodable(label, encoding))
-        _draw(children, "", glyphs, width, encoding, lines)
+        _draw(children, "", glyphs, style, times, width, encoding, lines)
 
     if lines:
         lines.append("")
@@ -93,43 +103,48 @@ def render_tree(
 
 
 def _draw(
-    nodes: list[_Node],
+    nodes: Sequence[Node],
     prefix: str,
     glyphs: tuple[str, ...],
+    style: Style,
+    times: str,
     width: int | None,
     encoding: str | None,
     out: list[str],
 ) -> None:
     branch, last_branch, cont, last_cont = glyphs
 
-    for i, (label, bracket, children) in enumerate(nodes):
-        # Escape codes are ASCII, so escaping a styled label leaves its
-        # colour intact.
-        label, bracket = encodable(label, encoding), encodable(bracket, encoding)
+    for i, node in enumerate(nodes):
         last = i == len(nodes) - 1
         below = prefix + (last_cont if last else cont)
-        head = prefix + (last_branch if last else branch) + label
+        # Escape codes are ASCII, so escaping a styled line leaves its
+        # colour intact.
+        head = encodable(
+            prefix + (last_branch if last else branch) + node.label, encoding
+        )
+        tags = _tags(node.tags, style, times)
+        part = encodable(_join(tags, _note(node.note)), encoding)
 
-        if bracket:
-            head += GAP
+        if part:
+            head += GAP if node.label else ""
             indent = below + " " * (_visible(head) - _visible(below) + 1)
-            out.extend(_wrap(head, bracket, indent, width))
+            out.extend(_wrap(head, part, indent, width))
 
         else:
             out.append(head)
 
-        _draw(children, below, glyphs, width, encoding, out)
+        _draw(node.children, below, glyphs, style, times, width, encoding, out)
 
 
-def _wrap(head: str, bracket: str, indent: str, width: int | None) -> list[str]:
-    """``head + bracket`` broken at separators to fit ``width``."""
+def _wrap(head: str, part: str, indent: str, width: int | None) -> list[str]:
+    """``head + part`` broken at ``part``'s separators to fit ``width``."""
     if width is None:
-        return [(head + bracket).rstrip()]
+        return [(head + part).rstrip()]
 
     lines: list[str] = []
     line = head
 
-    for piece in _BREAK.split(bracket):
+    for piece in _BREAK.split(part):
         if line not in (head, indent) and _visible(line + piece.rstrip()) > width:
             lines.append(line.rstrip())
             line = indent
@@ -145,71 +160,82 @@ def _join(*parts: str) -> str:
     return GAP.join(part for part in parts if part)
 
 
-def _group_node(top: Group, detailed: bool, style: Style) -> _Node:
+def _tag_text(tag: Tag, style: Style, times: str) -> str:
+    words = [style.action(tag.action)] if tag.action else []
+    text = ", ".join(words + list(tag.flags))
+
+    if tag.count > 1:
+        text = f"{text} {times}{tag.count}" if text else f"{times}{tag.count}"
+
+    return text
+
+
+def _tags(tags: Sequence[Tag], style: Style, times: str) -> str:
+    texts = [text for tag in tags if (text := _tag_text(tag, style, times))]
+
+    if not texts:
+        return ""
+
+    # A tag's own flags are comma-separated, so tags are told apart by
+    # semicolons whenever one carries any.
+    sep = "; " if any(tag.flags for tag in tags) else ", "
+
+    return "(" + sep.join(texts) + ")"
+
+
+def _note(note: Sequence[str]) -> str:
+    return f"({', '.join(note)})" if note else ""
+
+
+def _group_node(
+    top: Group,
+    detailed: bool,
+    style: Style,
+    crowded: dict[str, set[tuple[object, ...]]],
+    arrow: str,
+) -> tuple[str, list[Node]]:
     if top.kind == "config":
         name = style(printable(top.label), BOLD)
 
         if top.failed:
-            return _join(name, style("FAILED: did not plan", RED_BOLD)), "", []
+            return _join(name, style("FAILED: did not plan", RED_BOLD)), []
 
         if top.clean:
-            return _join(name, style("clean", DIM)), "", []
+            return _join(name, style("clean", DIM)), []
 
-        children = [
-            _bucket_node(style.action(b.action), b, detailed, style)
-            for b in top.buckets
-        ]
+        changes = tuple(c for b in top.buckets for c in b.changes)
+        outputs = tuple(o for b in top.buckets for o in b.outputs)
+        children = object_tree(
+            changes,
+            outputs,
+            crowded=crowded[top.label],
+            detailed=detailed,
+            arrow=arrow,
+        )
 
-        return _join(name, style.counts(top.counts)), "", children
+        return _join(name, style.counts(top.counts)), children
 
     action = top.buckets[0].action
-    children = [
-        _bucket_node(
-            _join(style(printable(b.config), BOLD), style.counts(b.counts)),
-            b,
-            detailed,
-            style,
-        )
-        for b in top.buckets
-    ]
+    children = [_bucket_node(b, detailed, style, crowded, arrow) for b in top.buckets]
 
-    return _join(style.action(action), style.counts(top.counts)), "", children
+    return _join(style.action(action), style.counts(top.counts)), children
 
 
-def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: Style) -> _Node:
-    return _path_node(label, bucket.tree(), detailed, style)
-
-
-def _path_node(label: str, node: PathNode, detailed: bool, style: Style) -> _Node:
-    children = [
-        _path_node(child.label, child, detailed, style) for child in node.children
-    ]
-
-    if detailed:
-        return label, "", [_entry_node(entry) for entry in node.entries] + children
-
-    return label, _bracket(node.entries), children
-
-
-def _bracket(entries: Sequence[Entry]) -> str:
-    if not entries:
-        return ""
-
-    # An entry's own flags and attributes are comma-separated, so entries
-    # are told apart by semicolons whenever any entry carries either.
-    sep = "; " if any(e.flags or e.changed for e in entries) else ", "
-
-    return "[" + sep.join(entry.label() for entry in entries) + "]"
-
-
-def _entry_node(entry: Entry) -> _Node:
-    values = known_values(entry.item.after, entry.item.after_unknown)
-
-    return (
-        entry.label(),
-        "",
-        [
-            (f"{path} = {value_text(value)}" if path else value_text(value), "", [])
-            for path, value in values
-        ],
+def _bucket_node(
+    bucket: Bucket,
+    detailed: bool,
+    style: Style,
+    crowded: dict[str, set[tuple[object, ...]]],
+    arrow: str,
+) -> Node:
+    label = _join(style(printable(bucket.config), BOLD), style.counts(bucket.counts))
+    children = object_tree(
+        bucket.changes,
+        bucket.outputs,
+        crowded=crowded[bucket.config],
+        detailed=detailed,
+        with_action=False,
+        arrow=arrow,
     )
+
+    return Node(label=label, children=children)

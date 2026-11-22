@@ -1,11 +1,16 @@
 replace  -/+1
 └── forget_import  -/+1
-    └── imported_replaced (-/+, importing): b64_std, b64_url, dec, hex, id, keepers
-        ├── byte_length = 6
-        └── keepers.k = "v"
+    └── random_id.imported_replaced  (importing)
+        ├── b64_std = "AAAAAAAA" → (known after apply)
+        ├── b64_url = "AAAAAAAA" → (known after apply)
+        ├── dec = "0" → (known after apply)
+        ├── hex = "000000000000" → (known after apply)
+        ├── id = "AAAAAAAA" → (known after apply)
+        └── keepers  (added, forces replacement)
+            └── k = "v"
 import  import=1
 └── forget_import  import=1
-    └── imported
+    └── random_id.imported
         ├── b64_std = "p+9hUg=="
         ├── b64_url = "p-9hUg"
         ├── byte_length = 4
@@ -14,6 +19,6 @@ import  import=1
         └── id = "p-9hUg"
 forget  forget=1
 └── forget_import  forget=1
-    └── forgotten
+    └── terraform_data.forgotten
 
 Summary: 0 failed; 1 with changes (-/+1 import=1 forget=1); 0 clean

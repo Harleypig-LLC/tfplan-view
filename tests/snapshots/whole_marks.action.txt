@@ -1,7 +1,10 @@
 create  +3 outputs=1
-└── whole_marks  +3 outputs=1  [accounts, output.server_configs]
-    └── hosts
-        ├── a.example  [this]
-        └── b.example  [this]
+└── whole_marks  +3 outputs=1
+    ├── hosts
+    │   ├── "a.example"
+    │   └── "b.example"
+    ├── terraform_data.accounts
+    └── outputs
+        └── server_configs
 
 Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean

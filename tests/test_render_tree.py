@@ -146,9 +146,12 @@ def test_no_canary_in_any_rendered_output(tool, group, detailed, color):
 def test_masked_values_show_as_sensitive_in_the_detailed_view():
     output = render([load("sensitive")], detailed=True)
 
-    assert "input.secret = (sensitive)" in output
-    assert "input[0].token = (sensitive)" in output
-    assert 'input[1].token = "visible-list-value"' in output
+    # A create shows a masked list element as the mask; an update whose
+    # masked value changed says so, whether the mask is the whole attribute
+    # or a value inside it.
+    assert "│               └── <masked>\n" in output
+    assert "input = <masked>  (changed)" in output
+    assert "input  (a masked value changed)" in output
 
 
 # --- the empty-value filter, on the real fixture --------------------------
@@ -157,18 +160,20 @@ def test_masked_values_show_as_sensitive_in_the_detailed_view():
 @pytest.mark.parametrize("tool", TOOLS)
 def test_detailed_view_shows_no_empty_or_unknown_value(tool):
     output = render([load("empty_unknown", tool)], detailed=True)
-    values = [line for line in output.splitlines() if " = " in line]
+    created = output.split("terraform_data.created", 1)[1].split("\n├── ", 1)[0]
+    lines = created.splitlines()
 
-    # Positive control: the known values are there.
-    assert any('input.known = "visible"' in line for line in values)
+    # Positive control: the known value is there, under the create.
+    assert any('known = "visible"' in line for line in lines)
 
-    for line in values:
+    for line in lines:
         assert not line.endswith(("= ''", '= ""', "= []", "= {}", "= null"))
+        assert "known after apply" not in line
 
-    paths = [line.split(" = ")[0] for line in values]
+    names = [line.split("── ", 1)[-1].split(" = ")[0] for line in lines]
 
     for absent in ("empty_string", "empty_list", "empty_map", "unknown", "store"):
-        assert not any(absent in path for path in paths)
+        assert absent not in names
 
 
 # --- the summary: failed and clean configs ---------------------------------
@@ -224,8 +229,8 @@ def test_color_changes_nothing_but_the_escapes():
 def test_ascii_glyphs():
     output = render([load("modules")], ascii=True)
 
-    assert "|-- create" in output
-    assert "`-- delete  [worker[2]]" in output
+    assert "|-- hosts" in output
+    assert "`-- terraform_data.worker  (delete)" in output
     assert not any(ord(char) > 127 for char in output)
 
 
@@ -268,26 +273,33 @@ def test_control_characters_in_plan_text_are_escaped():
 
 @pytest.mark.parametrize("width", [40, 60, 80, 120])
 @pytest.mark.parametrize("ascii", [False, True], ids=["unicode", "ascii"])
-def test_brackets_wrap_to_the_width(width, ascii):
+def test_tags_wrap_to_the_width(width, ascii):
     output = render(every_case("plans"), width=width, ascii=ascii)
 
-    # An entry longer than the room left stays whole, so check only lines
-    # that can break: those holding a separator.
-    # The summary line included: it wraps after a ";" like any bracket.
+    # A piece longer than the room left stays whole, so check only lines
+    # that can break: those whose tag holds a separator. The summary line
+    # included: it wraps after a ";" like a tag.
+    wrapped = 0
+
     for line in output.splitlines():
+        tag = line.split("  (", 1)[-1] if "  (" in line else line
+        wrapped += line.rstrip().endswith(",")
+
         if columns(line) > width:
-            assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", ")), line
+            assert not any(sep in tag for sep in ("; ", ", ")), line
+
+    # Positive control: at 40 columns the move's tag does wrap.
+    assert wrapped or width > 40
 
 
-def test_a_wrapped_bracket_continues_under_its_opening_bracket():
-    lines = render([load("every_action")], width=80).splitlines()
-    head = next(i for i, line in enumerate(lines) if "replace  [" in line)
-    column = lines[head].index("[") + 1
+def test_a_wrapped_tag_continues_under_its_opening_parenthesis():
+    lines = render([load("every_action")], width=40).splitlines()
+    head = next(i for i, line in enumerate(lines) if line.endswith("(move,"))
+    column = lines[head].index("(") + 1
 
-    continuation = lines[head + 1 : head + 4]
-    assert all(line.startswith("│") for line in continuation)
-    assert all(line[column - 1] == " " and line[column] != " " for line in continuation)
-    assert lines[head + 3].endswith("content_sha512, id]")
+    assert lines[head + 1].startswith("│")
+    assert lines[head + 1][column - 1] == " "
+    assert lines[head + 1][column:] == "from terraform_data.renamed_old)"
 
 
 def test_wrapping_counts_visible_columns_not_colour_codes():
@@ -309,7 +321,7 @@ def test_wrapping_loses_and_reorders_nothing():
     assert words(narrow) == words(wide)
 
 
-# --- the detailed view shows a real "(sensitive)" apart from a mask --------
+# --- the detailed view shows a real "<masked>" apart from a mask --------
 
 
 def _detailed_after(after, after_unknown=None):
@@ -329,10 +341,10 @@ def _detailed_after(after, after_unknown=None):
 
 
 def test_a_plan_string_spelling_sensitive_is_quoted_not_bare():
-    output = _detailed_after({"real": "(sensitive)", "masked": MASKED})
+    output = _detailed_after({"real": "<masked>", "masked": MASKED})
 
-    assert 'real = "(sensitive)"' in output
-    assert "masked = (sensitive)" in output
+    assert 'real = "<masked>"' in output
+    assert "masked = <masked>" in output
 
 
 @pytest.mark.parametrize(
@@ -372,19 +384,35 @@ def _named(*names: str, config: str = "c") -> ConfigPlan:
     return ConfigPlan(name=config, failed=False, changes=changes)
 
 
+def _other(*actions: str, config: str = "c") -> ConfigPlan:
+    change = Change(
+        config=config,
+        action=Action.OTHER,
+        actions=actions,
+        address=Address(
+            module=(), mode="managed", type="t", name="n", index=None, full="t.n"
+        ),
+        changed=(),
+        after={},
+        after_unknown={},
+    )
+
+    return ConfigPlan(name=config, failed=False, changes=(change,))
+
+
 def test_wrapping_counts_a_wide_character_as_two_columns():
-    # Twelve wide names: by len() the bracket fits 40, by columns it does not.
-    config = _named(*(f"日本{i:02}" for i in range(12)))
+    # Six wide action names: by len() the tag fits 40, by columns it does not.
+    config = _other(*(f"日本{i:02}" for i in range(6)))
     lines = render([config], width=40).splitlines()
 
-    bracket = [line for line in lines if "日本" in line]
-    assert len(bracket) > 1
-    assert all(columns(line) <= 40 for line in bracket)
+    tag = [line for line in lines if "日本" in line]
+    assert len(tag) > 1
+    assert all(columns(line) <= 40 for line in tag)
 
 
 @pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
 def test_unencodable_text_is_escaped_before_it_is_wrapped(encoding):
-    config = _named(*(f"日本é{i:02}" for i in range(8)), config="é日本")
+    config = _other(*(f"日本é{i:02}" for i in range(8)), config="é日本")
     # ASCII glyphs, as the CLI chooses for a stream that cannot draw boxes.
     output = render([config], width=40, ascii=True, encoding=encoding)
 
@@ -396,4 +424,4 @@ def test_unencodable_text_is_escaped_before_it_is_wrapped(encoding):
 
     for line in output.splitlines():
         if columns(line) > 40:
-            assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", "))
+            assert not any(sep in line.split("  (", 1)[-1] for sep in ("; ", ", "))

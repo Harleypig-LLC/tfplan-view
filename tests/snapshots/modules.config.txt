@@ -1,11 +1,11 @@
 modules  +5 ~1 -1
-├── create
-│   └── hosts
-│       └── b.example  [boot_disk, firewall, instance]
-│           └── disks  [disk[0], disk[1]]
-├── update
-│   └── hosts
-│       └── a.example  [instance: input, output]
-└── delete  [worker[2]]
+├── hosts
+│   ├── "a.example"  (update)
+│   └── "b.example"
+│       ├── boot_disk  (create)
+│       ├── disks  (create ×2)
+│       ├── firewall  (create)
+│       └── instance  (create)
+└── terraform_data.worker  (delete)
 
 Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean

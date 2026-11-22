@@ -1,0 +1,746 @@
+"""The tree view's content: each address as a path into one object.
+
+``module.hosts["a"].module.disk[0].linode_instance_disk.this`` is the path
+``hosts`` → ``"a"`` → ``disk`` → element 0. ``module.`` keywords go, a
+``for_each`` key is an object key, and a ``count`` index is an array
+element, drawn ``-``. The trailing ``type.name`` goes too when it is the
+only changed resource in its module instance; otherwise it stays, by name,
+qualified by type only where two in the instance share a name. A root
+resource keeps ``type.name``, and outputs sit under an ``outputs`` node.
+
+The compact view stops at the top-level module call, its key if it has
+one, and one level more, rolling everything deeper into that node. The
+detailed view hangs the values under each changed node: a create's
+planned values, and an update's or replace's differences.
+
+This module decides what is shown and leaves the drawing, the colour and
+the glyphs to :mod:`tfplan_view.render_tree`. It reads the masked model
+only, so nothing it returns can hold a secret the model did not mask.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from tfplan_view.model import MASK, Action, Change, Masked, OutputChange
+from tfplan_view.summary import ACTION_ORDER, printable, quoted
+
+UNKNOWN = "(known after apply)"
+ARROW = " → "
+ASCII_ARROW = " -> "
+TIMES = "\u00d7"  # U+00D7 MULTIPLICATION SIGN
+ELEMENT = "-"
+OUTPUTS = "outputs"
+
+# List elements are paired by the first of these every element carries.
+PAIRING_KEYS = ("label", "name", "id")
+
+_Kind = Literal["name", "key", "index", "outputs"]
+# Outputs come after every resource, as they do in a plan.
+_KIND_ORDER = {"name": 0, "key": 1, "index": 2, "outputs": 3}
+
+# One step of a path: a name (a module call, a resource), a for_each key,
+# or a count index.
+_Step = tuple[_Kind, str | int]
+
+
+@dataclass(frozen=True)
+class Tag:
+    """What a change node says in parentheses: its action, unless the
+    grouping already says it, its flags, and how many changes it holds."""
+
+    action: Action | None
+    flags: tuple[str, ...] = ()
+    count: int = 1
+
+
+@dataclass
+class Node:
+    """One line of the tree.
+
+    ``tags`` describe the changes at or rolled up into a path node;
+    ``note`` the parts a value line adds (``added``, ``forces
+    replacement``). Every text is already :func:`printable`.
+    """
+
+    label: str
+    tags: tuple[Tag, ...] = ()
+    note: tuple[str, ...] = ()
+    children: list[Node] = field(default_factory=list)
+
+
+# --- address to path -------------------------------------------------------
+
+
+def crowded_instances(changes: Iterable[Change]) -> set[tuple[Any, ...]]:
+    """The module instances holding more than one changed resource.
+
+    The instances of one ``count`` or ``for_each`` resource are one resource.
+    """
+    resources = {(c.address.module, c.address.type, c.address.name) for c in changes}
+    counts = Counter(module for module, _, _ in resources)
+
+    return {module for module, n in counts.items() if n > 1}
+
+
+def _key_step(key: str | int) -> _Step:
+    return ("index", key) if isinstance(key, int) else ("key", key)
+
+
+def resource_path(
+    change: Change, crowded: set[tuple[Any, ...]], names: Counter[Any]
+) -> tuple[_Step, ...]:
+    """``change``'s address as path steps; ``names`` counts the shown
+    resource names per module instance, to qualify a shared one."""
+    address = change.address
+    steps: list[_Step] = []
+
+    for name, key in address.module:
+        steps.append(("name", name))
+
+        if key is not None:
+            steps.append(_key_step(key))
+
+    if not address.module:
+        steps.append(("name", f"{address.type}.{address.name}"))
+
+    elif address.module in crowded:
+        shared = names[(address.module, address.name)] > 1
+        name = f"{address.type}.{address.name}" if shared else address.name
+        steps.append(("name", name))
+
+    # Where the resource's own step is gone, its index is the instance's.
+    if address.index is not None:
+        steps.append(_key_step(address.index))
+
+    return tuple(steps)
+
+
+def compact_depth(change: Change) -> int:
+    """How many steps of ``change``'s path the compact view shows."""
+    module = change.address.module
+
+    if not module:
+        return 1
+
+    return 3 if module[0][1] is not None else 2
+
+
+def _step_label(step: _Step) -> str:
+    kind, value = step
+
+    if kind == "index":
+        return ELEMENT
+
+    if kind == "outputs":
+        return OUTPUTS
+
+    if kind == "key":
+        # A masked key is bare; a plan key is always quoted.
+        return value if isinstance(value, Masked) else quoted(str(value))
+
+    return printable(str(value))
+
+
+def _step_order(step: _Step) -> tuple[int, Any]:
+    kind, value = step
+
+    return (_KIND_ORDER[kind], value if kind == "index" else str(value))
+
+
+# --- tags ------------------------------------------------------------------
+
+
+def change_tag(item: Change | OutputChange, with_action: bool) -> Tag:
+    """``item``'s action, unless ``with_action`` is false, and its flags."""
+    flags: list[str] = []
+
+    if isinstance(item, Change):
+        if item.action == Action.REPLACE and item.create_before_destroy:
+            flags.append("new one first")
+
+        if item.forget:
+            flags.append("forgets old")
+
+        if item.importing and item.action != Action.IMPORT:
+            flags.append("importing")
+
+        if item.previous_address:
+            flags.append(f"from {item.previous_address}")
+
+        if item.deposed:
+            flags.append(f"deposed {item.deposed}")
+
+    if item.action == Action.OTHER:
+        flags.append("actions: " + ", ".join(item.actions))
+
+    return Tag(
+        action=item.action if with_action else None,
+        flags=tuple(printable(flag) for flag in flags),
+    )
+
+
+def rolled_up(
+    items: Sequence[Change | OutputChange], with_action: bool
+) -> tuple[Tag, ...]:
+    """One tag per distinct action and flags, with its count, in action order."""
+    counts = Counter(change_tag(item, with_action) for item in items)
+
+    def order(tag: Tag) -> tuple[int, tuple[str, ...]]:
+        action = tag.action
+
+        return (ACTION_ORDER.index(action) if action else -1, tag.flags)
+
+    return tuple(
+        Tag(action=tag.action, flags=tag.flags, count=counts[tag])
+        for tag in sorted(counts, key=order)
+    )
+
+
+# --- values ----------------------------------------------------------------
+
+
+def value_text(value: Any) -> str:
+    """A scalar: :data:`~tfplan_view.model.MASK` bare, plan strings quoted."""
+    if isinstance(value, Masked):
+        return MASK
+
+    if isinstance(value, str):
+        return quoted(value)
+
+    return json.dumps(value)
+
+
+def key_text(key: str) -> str:
+    """A map key: bare when masked or a plain identifier, else quoted."""
+    if isinstance(key, Masked):
+        return key
+
+    if key.isidentifier():
+        return key
+
+    return quoted(key)
+
+
+def _is_empty(value: Any) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _is_container(value: Any) -> bool:
+    return isinstance(value, dict | list)
+
+
+def _line(key: str | None, text: str, note: tuple[str, ...] = ()) -> Node:
+    return Node(label=text if key is None else f"{key} = {text}", note=note)
+
+
+def value_nodes(
+    key: str | None, value: Any, unknown: Any = None, show_unknown: bool = False
+) -> Node | None:
+    """``value`` as a node, or None when nothing in it is shown.
+
+    Leaves out ``null``, ``""``, ``[]``, ``{}`` and a container empty once
+    they are gone; a value unknown until apply is left out too, unless
+    ``show_unknown``. ``key`` is None for a list element.
+    """
+    if unknown is True:
+        return _line(key, UNKNOWN) if show_unknown else None
+
+    # A masked value is one line, whatever shape it had.
+    if isinstance(value, Masked):
+        return _line(key, MASK)
+
+    if isinstance(value, dict) or (value is None and isinstance(unknown, dict)):
+        children = _map_nodes(value or {}, unknown, show_unknown)
+
+    elif isinstance(value, list) or (value is None and isinstance(unknown, list)):
+        children = _list_nodes(value or [], unknown, show_unknown)
+
+    elif _is_empty(value):
+        return None
+
+    else:
+        return _line(key, value_text(value))
+
+    if not children:
+        return None
+
+    return Node(label=ELEMENT if key is None else key, children=children)
+
+
+def _map_nodes(value: dict[str, Any], unknown: Any, show_unknown: bool) -> list[Node]:
+    unknowns = unknown if isinstance(unknown, dict) else {}
+    keys = value.keys() | (unknowns.keys() if show_unknown else set())
+    out = []
+
+    for k in sorted(keys):
+        node = value_nodes(key_text(k), value.get(k), unknowns.get(k), show_unknown)
+
+        if node is not None:
+            out.append(node)
+
+    return out
+
+
+def _list_nodes(value: list[Any], unknown: Any, show_unknown: bool) -> list[Node]:
+    unknowns = unknown if isinstance(unknown, list) else []
+    out = []
+
+    for i in range(max(len(value), len(unknowns) if show_unknown else 0)):
+        node = value_nodes(
+            None,
+            value[i] if i < len(value) else None,
+            unknowns[i] if i < len(unknowns) else None,
+            show_unknown,
+        )
+
+        if node is not None:
+            out.append(node)
+
+    return out
+
+
+def planned_nodes(after: Any, after_unknown: Any) -> list[Node]:
+    """A create's planned values, one node per attribute shown."""
+    if isinstance(after, dict):
+        return _map_nodes(after, after_unknown, show_unknown=False)
+
+    node = value_nodes(None, after, after_unknown)
+
+    return [] if node is None else [node]
+
+
+# --- differences -----------------------------------------------------------
+
+
+class _Diff:
+    """The differences between a masked ``before`` and ``after``."""
+
+    def __init__(self, forced: Iterable[tuple[str | int, ...]], arrow: str) -> None:
+        self.forced = set(forced)
+        self.arrow = arrow
+
+    def _tag(self, path: tuple[str | int, ...], *note: str) -> tuple[str, ...]:
+        if path in self.forced:
+            return (*note, "forces replacement")
+
+        return note
+
+    def nodes(
+        self,
+        key: str | None,
+        before: Any,
+        after: Any,
+        unknown: Any,
+        path: tuple[str | int, ...],
+    ) -> list[Node]:
+        if unknown is True:
+            return self._becomes_unknown(key, before, path)
+
+        if after is None and isinstance(unknown, dict | list):
+            after = {} if isinstance(unknown, dict) else []
+
+        if isinstance(before, dict) and isinstance(after, dict):
+            return self._map(key, before, after, unknown, path)
+
+        if isinstance(before, list) and isinstance(after, list):
+            return self._list(key, before, after, unknown, path)
+
+        return self._replaced(key, before, after, unknown, path)
+
+    def _becomes_unknown(
+        self, key: str | None, before: Any, path: tuple[str | int, ...]
+    ) -> list[Node]:
+        old = value_nodes(key, before)
+
+        # Only a known value becoming unknown is a difference to show; a
+        # value no plan side knows yet says nothing.
+        if old is None:
+            return []
+
+        if old.children:
+            return [_line(key, UNKNOWN, self._tag(path, "was set"))]
+
+        old_text = old.label if key is None else old.label.split(" = ", 1)[1]
+
+        return [_line(key, old_text + self.arrow + UNKNOWN, self._tag(path))]
+
+    def _map(
+        self,
+        key: str | None,
+        before: dict[str, Any],
+        after: dict[str, Any],
+        unknown: Any,
+        path: tuple[str | int, ...],
+    ) -> list[Node]:
+        unknowns = unknown if isinstance(unknown, dict) else {}
+        children: list[Node] = []
+
+        for k in sorted(before.keys() | after.keys() | unknowns.keys()):
+            children += self.nodes(
+                key_text(k), before.get(k), after.get(k), unknowns.get(k), (*path, k)
+            )
+
+        if not children:
+            return []
+
+        return [
+            Node(
+                ELEMENT if key is None else key, note=self._tag(path), children=children
+            )
+        ]
+
+    def _list(
+        self,
+        key: str | None,
+        before: list[Any],
+        after: list[Any],
+        unknown: Any,
+        path: tuple[str | int, ...],
+    ) -> list[Node]:
+        unknowns = unknown if isinstance(unknown, list) else []
+
+        def u(i: int) -> Any:
+            return unknowns[i] if i < len(unknowns) else None
+
+        pairing = _pairing_key(before, after)
+        children: list[Node] = []
+
+        if pairing is None:
+            for i, item in enumerate(before):
+                if item not in after:
+                    children += self._whole(item, None, "removed", (*path, i))
+
+            for i, item in enumerate(after):
+                if u(i) is True or item not in before:
+                    children += self._whole(item, u(i), "added", (*path, i))
+
+        else:
+            olds = {item[pairing]: item for item in before}
+            news = {item[pairing]: (i, item) for i, item in enumerate(after)}
+
+            for i, (name, item) in enumerate(olds.items()):
+                if name not in news:
+                    children += self._whole(item, None, "removed", (*path, i))
+                    continue
+
+                j, new = news[name]
+                changed = self._map(None, item, new, u(j), (*path, j))
+
+                if changed:
+                    first = _line(key_text(pairing), value_text(name), ("changed",))
+                    changed[0].children.insert(0, first)
+                    children += changed
+
+            for name, (j, new) in news.items():
+                if name not in olds:
+                    children += self._whole(new, u(j), "added", (*path, j))
+
+        if not children:
+            return []
+
+        return [
+            Node(
+                ELEMENT if key is None else key, note=self._tag(path), children=children
+            )
+        ]
+
+    def _whole(
+        self, item: Any, unknown: Any, how: str, path: tuple[str | int, ...]
+    ) -> list[Node]:
+        node = value_nodes(None, item, unknown, show_unknown=how == "added")
+
+        if node is None:
+            return []
+
+        node.note = self._tag(path, how)
+
+        return [node]
+
+    def _replaced(
+        self,
+        key: str | None,
+        before: Any,
+        after: Any,
+        unknown: Any,
+        path: tuple[str | int, ...],
+    ) -> list[Node]:
+        if before == after:
+            return []
+
+        old = value_nodes(key, before)
+        new = value_nodes(key, after, unknown, show_unknown=True)
+
+        if old is None and new is None:
+            return []
+
+        if old is None and new is not None:
+            new.note = self._tag(path, "added")
+
+            return [new]
+
+        if new is None and old is not None:
+            old.note = self._tag(path, "removed")
+
+            return [old]
+
+        assert old is not None and new is not None
+
+        if not old.children and not new.children:
+            old_text = old.label if key is None else old.label.split(" = ", 1)[1]
+            new_text = new.label if key is None else new.label.split(" = ", 1)[1]
+
+            return [_line(key, old_text + self.arrow + new_text, self._tag(path))]
+
+        # A container became a scalar, or the other way: show both whole.
+        old.note = self._tag(path, "removed")
+        new.note = self._tag(path, "added")
+
+        return [old, new]
+
+
+def _pairing_key(before: list[Any], after: list[Any]) -> str | None:
+    items = before + after
+
+    if not items or not all(isinstance(item, dict) for item in items):
+        return None
+
+    for name in PAIRING_KEYS:
+        if not all(_pairable(item.get(name)) for item in items):
+            continue
+
+        for side in (before, after):
+            values = [item[name] for item in side]
+
+            if len(set(values)) != len(values):
+                break
+
+        else:
+            return name
+
+    return None
+
+
+def _pairable(value: Any) -> bool:
+    # A masked value pairs with every other masked value, so it cannot pair.
+    if isinstance(value, Masked | bool):
+        return False
+
+    return isinstance(value, str | int | float)
+
+
+def _has_masked(value: Any) -> bool:
+    if isinstance(value, Masked):
+        return True
+
+    if isinstance(value, dict):
+        return any(isinstance(k, Masked) or _has_masked(v) for k, v in value.items())
+
+    if isinstance(value, list):
+        return any(_has_masked(item) for item in value)
+
+    return False
+
+
+def difference_nodes(
+    before: Any,
+    after: Any,
+    unknown: Any,
+    changed: Sequence[str] = (),
+    forced: Iterable[tuple[str | int, ...]] = (),
+    arrow: str = ARROW,
+) -> list[Node]:
+    """An update's or replace's differences, one node per attribute.
+
+    ``changed`` names the attributes that differ in the plan's own values;
+    one whose difference the masks hide is still listed, as changed.
+    """
+    diff = _Diff(forced, arrow)
+
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return diff.nodes(None, before, after, unknown, ())
+
+    unknowns = unknown if isinstance(unknown, dict) else {}
+    out: list[Node] = []
+    shown: set[str] = set()
+
+    for k in sorted(before.keys() | after.keys() | unknowns.keys()):
+        nodes = diff.nodes(
+            key_text(k), before.get(k), after.get(k), unknowns.get(k), (k,)
+        )
+
+        if nodes:
+            shown.add(k)
+            out += nodes
+
+    for k in changed:
+        old, new = before.get(k), after.get(k)
+
+        if k in shown or not (_has_masked(old) or _has_masked(new)):
+            continue
+
+        if isinstance(old, Masked) or isinstance(new, Masked):
+            out.append(_line(key_text(k), MASK, ("changed",)))
+
+        else:
+            out.append(Node(key_text(k), note=("a masked value changed",)))
+
+    out.sort(key=lambda node: node.label)
+
+    return out
+
+
+def _detail(item: Change | OutputChange, arrow: str) -> list[Node]:
+    if item.action in (Action.UPDATE, Action.REPLACE):
+        changed = item.changed if isinstance(item, Change) else ()
+        forced = item.replace_paths if isinstance(item, Change) else ()
+
+        nodes = difference_nodes(
+            item.before, item.after, item.after_unknown, changed, forced, arrow
+        )
+
+        # An output has no attribute names to say what changed; one whose
+        # change the masks hide shows the mask.
+        if (
+            isinstance(item, OutputChange)
+            and not nodes
+            and (_has_masked(item.before) or _has_masked(item.after))
+        ):
+            return [_line(None, MASK)]
+
+        return nodes
+
+    if item.action in (Action.DELETE, Action.FORGET):
+        return []
+
+    return planned_nodes(item.after, item.after_unknown)
+
+
+# --- the tree --------------------------------------------------------------
+
+
+@dataclass
+class _Trie:
+    items: list[Change | OutputChange] = field(default_factory=list)
+    below: dict[_Step, _Trie] = field(default_factory=dict)
+
+    def at(self, path: Sequence[_Step]) -> _Trie:
+        node = self
+
+        for step in path:
+            node = node.below.setdefault(step, _Trie())
+
+        return node
+
+
+@dataclass(frozen=True)
+class _View:
+    detailed: bool
+    with_action: bool
+    arrow: str
+
+
+def object_tree(
+    changes: Sequence[Change],
+    outputs: Sequence[OutputChange] = (),
+    *,
+    crowded: set[tuple[Any, ...]] | None = None,
+    detailed: bool,
+    with_action: bool = True,
+    arrow: str = ARROW,
+) -> list[Node]:
+    """The top-level nodes for ``changes`` and ``outputs``.
+
+    ``crowded`` names the module instances with more than one changed
+    resource (:func:`crowded_instances`); it defaults to those among
+    ``changes``, and a caller showing part of a config passes the whole
+    config's. ``with_action`` false leaves the action out of every tag,
+    for a grouping that already names it. ``arrow`` joins an old value to
+    its new one.
+    """
+    if crowded is None:
+        crowded = crowded_instances(changes)
+
+    names: Counter[Any] = Counter()
+    seen: set[tuple[Any, ...]] = set()
+
+    for change in changes:
+        address = change.address
+        ident = (address.module, address.type, address.name)
+
+        if ident not in seen:
+            seen.add(ident)
+            names[(address.module, address.name)] += 1
+
+    root = _Trie()
+
+    for change in changes:
+        path = resource_path(change, crowded, names)
+
+        if not detailed:
+            path = path[: compact_depth(change)]
+
+        root.at(path).items.append(change)
+
+    for output in outputs:
+        root.at((("outputs", OUTPUTS), ("name", output.name))).items.append(output)
+
+    return _children(root, _View(detailed, with_action, arrow))
+
+
+def _children(trie: _Trie, view: _View) -> list[Node]:
+    return [
+        _node(_step_label(step), trie.below[step], view)
+        for step in sorted(trie.below, key=_step_order)
+    ]
+
+
+def _node(label: str, trie: _Trie, view: _View) -> Node:
+    below = _children(trie, view)
+
+    if not view.detailed:
+        # Everything below the compact depth was put at it, so a node's own
+        # items are what it rolls up.
+        tags = rolled_up(trie.items, view.with_action)
+
+        return Node(label=label, tags=tags, children=below)
+
+    if not trie.items:
+        return Node(label=label, children=below)
+
+    if len(trie.items) == 1:
+        [item] = trie.items
+
+        return _item_node(label, item, view, below)
+
+    # Two changes at one path (a deposed object beside the current one):
+    # each is a node of its own, named by its tag.
+    nodes = [_item_node("", item, view, []) for item in trie.items]
+
+    return Node(label=label, children=nodes + below)
+
+
+def _item_node(
+    label: str, item: Change | OutputChange, view: _View, below: list[Node]
+) -> Node:
+    tag = change_tag(item, view.with_action)
+    detail = _detail(item, view.arrow)
+
+    # An output whose value is one line shows it on its own line.
+    if (
+        isinstance(item, OutputChange)
+        and not _is_container(item.after)
+        and not _is_container(item.before)
+        and len(detail) == 1
+        and not detail[0].children
+        and not detail[0].note
+    ):
+        return Node(label=f"{label} = {detail[0].label}", tags=(tag,), children=below)
+
+    tags = (tag,) if tag.action or tag.flags else ()
+
+    return Node(label=label, tags=tags, children=detail + below)

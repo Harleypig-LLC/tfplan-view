@@ -1,0 +1,574 @@
+"""The tree as an object path (#33), drawn from synthetic changes.
+
+Each test names, in a comment, the change to the code that turns it red.
+"""
+
+from tfplan_view.model import (
+    MASKED,
+    Action,
+    Address,
+    Change,
+    ConfigPlan,
+    Masked,
+    OutputChange,
+)
+from tfplan_view.object_tree import TIMES
+from tfplan_view.render_tree import render_tree
+
+
+def change(
+    module=(),
+    type_="x_thing",
+    name="this",
+    index=None,
+    action=Action.CREATE,
+    before=None,
+    after=None,
+    unknown=None,
+    changed=(),
+    replace_paths=(),
+    create_before_destroy=False,
+    importing=False,
+    previous_address=None,
+):
+    actions = {
+        Action.CREATE: ("create",),
+        Action.UPDATE: ("update",),
+        Action.DELETE: ("delete",),
+        Action.REPLACE: (
+            ("create", "delete") if create_before_destroy else ("delete", "create")
+        ),
+    }.get(action, ("no-op",))
+
+    return Change(
+        config="c",
+        action=action,
+        actions=actions,
+        address=Address(
+            module=tuple(module),
+            mode="managed",
+            type=type_,
+            name=name,
+            index=index,
+            full=f"{module}.{type_}.{name}[{index}]",
+        ),
+        changed=tuple(changed),
+        before=before,
+        after=after if after is not None else {},
+        after_unknown=unknown if unknown is not None else {},
+        replace_paths=tuple(tuple(p) for p in replace_paths),
+        create_before_destroy=create_before_destroy,
+        importing=importing,
+        previous_address=previous_address,
+    )
+
+
+def tree(*changes, outputs=(), detailed=False, group="config", ascii=False):
+    config = ConfigPlan(
+        name="c", failed=False, changes=tuple(changes), outputs=tuple(outputs)
+    )
+    text = render_tree(
+        [config], group=group, detailed=detailed, color=False, ascii=ascii, width=None
+    )
+
+    # Drop the summary line and the blank line before it.
+    return text.rsplit("\n\n", 1)[0].split("\n")[1:]
+
+
+HOSTS_A = (("hosts", "a.example"),)
+
+
+# --- address to path -------------------------------------------------------
+
+
+def test_nested_modules_drop_the_module_keyword_and_the_lone_resource():
+    # Red if `module.` stays, or the lone resource's type.name is kept.
+    lines = tree(
+        change(module=(("hosts", "a.example"), ("firewall", None))),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── hosts",
+        '    └── "a.example"',
+        "        └── firewall  (create)",
+    ]
+
+
+def test_a_for_each_key_is_an_object_key_and_a_count_index_an_element():
+    # Red if a count index is shown as `[0]` rather than an element `-`, or a
+    # for_each key unquoted.
+    lines = tree(
+        change(module=(("hosts", "a.example"), ("disk", 0))),
+        change(module=(("hosts", "a.example"), ("disk", 1))),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── hosts",
+        '    └── "a.example"',
+        "        └── disk",
+        "            ├── -  (create)",
+        "            └── -  (create)",
+    ]
+
+
+def test_a_root_resource_keeps_type_and_name():
+    # Red if a root resource loses its type.name.
+    assert tree(change(type_="x_user", name="admin")) == ["└── x_user.admin  (create)"]
+
+
+def test_a_root_resource_with_count_is_an_array():
+    lines = tree(change(name="w", index=0), change(name="w", index=1), detailed=True)
+
+    assert lines == ["└── x_thing.w", "    ├── -  (create)", "    └── -  (create)"]
+
+
+def test_two_resources_in_one_instance_keep_their_names():
+    # Red if crowding is not detected and both collapse onto the instance.
+    lines = tree(
+        change(module=HOSTS_A, type_="x_disk", name="boot"),
+        change(module=HOSTS_A, type_="x_vm", name="vm"),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── hosts",
+        '    └── "a.example"',
+        "        ├── boot  (create)",
+        "        └── vm  (create)",
+    ]
+
+
+def test_two_resources_sharing_a_name_are_qualified_by_type():
+    # Red if a shared name is not qualified: two `this` nodes would merge.
+    lines = tree(
+        change(module=HOSTS_A, type_="x_disk", name="this"),
+        change(module=HOSTS_A, type_="x_vm", name="this"),
+        detailed=True,
+    )
+
+    assert lines[2:] == [
+        "        ├── x_disk.this  (create)",
+        "        └── x_vm.this  (create)",
+    ]
+
+
+def test_the_instances_of_one_resource_are_not_crowding():
+    # Red if crowded_instances counts instances rather than resources: the
+    # name `disk` would appear under `disks`.
+    lines = tree(
+        change(module=(("disks", None),), name="disk", index=0),
+        change(module=(("disks", None),), name="disk", index=1),
+        detailed=True,
+    )
+
+    assert lines == ["└── disks", "    ├── -  (create)", "    └── -  (create)"]
+
+
+def test_a_masked_key_is_bare():
+    lines = tree(change(module=(("m", Masked("<masked>#1")),)))
+
+    assert lines == ["└── m", "    └── <masked>#1  (create)"]
+
+
+# --- values on a create ----------------------------------------------------
+
+
+def test_a_create_leaves_out_empty_and_unknown_values():
+    # Red if _is_empty or the unknown check in value_nodes is dropped.
+    lines = tree(
+        change(
+            after={
+                "a": None,
+                "b": "",
+                "c": [],
+                "d": {},
+                "e": {"f": None, "g": [""]},
+                "h": "kept",
+                "list": ["x", {"k": 1}],
+            },
+            unknown={"id": True, "h": False},
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        '    ├── h = "kept"',
+        "    └── list",
+        '        ├── "x"',
+        "        └── -",
+        "            └── k = 1",
+    ]
+
+
+def test_a_masked_scalar_and_a_masked_object_are_one_line_each():
+    # Red if a mask is quoted, or a masked object is walked into.
+    lines = tree(change(after={"pw": MASKED, "creds": MASKED}), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        "    ├── creds = <masked>",
+        "    └── pw = <masked>",
+    ]
+
+
+def test_a_plan_string_spelling_the_mask_is_quoted():
+    lines = tree(change(after={"real": "<masked>"}), detailed=True)
+
+    assert lines[-1] == '    └── real = "<masked>"'
+
+
+# --- updates and replaces --------------------------------------------------
+
+
+def test_an_update_shows_only_what_changed():
+    # Red if unchanged attributes are listed, or old → new is not drawn.
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            before={"same": 1, "size": 10, "gone": "x", "id": "9"},
+            after={"same": 1, "size": 20, "new": "y"},
+            unknown={"id": True},
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        '    ├── gone = "x"  (removed)',
+        '    ├── id = "9" → (known after apply)',
+        '    ├── new = "y"  (added)',
+        "    └── size = 10 → 20",
+    ]
+
+
+def test_an_unknown_with_no_known_before_is_left_out_of_an_update():
+    # Red if _becomes_unknown draws a value nothing knew.
+    lines = tree(
+        change(
+            action=Action.UPDATE, before={"a": 1}, after={"a": 2}, unknown={"z": True}
+        ),
+        detailed=True,
+    )
+
+    assert lines == ["└── x_thing.this  (update)", "    └── a = 1 → 2"]
+
+
+def test_list_elements_pair_by_label():
+    # Red if pairing is dropped: the ssh rule would show removed and added.
+    before = {
+        "rules": [
+            {"label": "ssh", "ports": "22", "ipv4": ["0.0.0.0/0"]},
+            {"label": "http", "ports": "80", "ipv4": ["0.0.0.0/0"]},
+        ]
+    }
+    after = {
+        "rules": [
+            {"label": "ssh", "ports": "22", "ipv4": ["10.0.0.1/32"]},
+            {"label": "http", "ports": "80", "ipv4": ["0.0.0.0/0"]},
+            {"label": "https", "ports": "443", "ipv4": ["0.0.0.0/0"]},
+        ]
+    }
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        ├── -",
+        '        │   ├── label = "ssh"  (changed)',
+        "        │   └── ipv4",
+        '        │       ├── "0.0.0.0/0"  (removed)',
+        '        │       └── "10.0.0.1/32"  (added)',
+        "        └── -  (added)",
+        "            ├── ipv4",
+        '            │   └── "0.0.0.0/0"',
+        '            ├── label = "https"',
+        '            └── ports = "443"',
+    ]
+
+
+def test_list_elements_pair_by_name_then_id():
+    before = {"l": [{"name": "a", "v": 1}]}
+    after = {"l": [{"name": "a", "v": 2}]}
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert '            ├── name = "a"  (changed)' in lines
+
+
+def test_elements_with_no_pairing_key_are_whole():
+    # Red if the fallback pairs by position: v would show 1 → 2.
+    before = {"l": [{"v": 1}]}
+    after = {"l": [{"v": 2}]}
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── l",
+        "        ├── -  (removed)",
+        "        │   └── v = 1",
+        "        └── -  (added)",
+        "            └── v = 2",
+    ]
+
+
+def test_masked_pairing_values_do_not_pair():
+    # Two masked labels compare equal, so pairing on them would merge rules.
+    before = {"l": [{"label": MASKED, "v": 1}, {"label": MASKED, "v": 3}]}
+    after = {"l": [{"label": MASKED, "v": 2}, {"label": MASKED, "v": 3}]}
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert "(changed)" not in "\n".join(lines)
+    assert "        ├── -  (removed)" in lines
+
+
+def test_a_masked_change_is_still_shown():
+    # Red if difference_nodes drops the `changed` fallback: a rotated
+    # password would vanish from the update.
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            before={"pw": MASKED, "m": {"k": MASKED}},
+            after={"pw": MASKED, "m": {"k": MASKED}},
+            changed=("m", "pw"),
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    ├── m  (a masked value changed)",
+        "    └── pw = <masked>  (changed)",
+    ]
+
+
+def test_a_replace_marks_what_forces_it():
+    # Red if replace_paths are not read.
+    lines = tree(
+        change(
+            action=Action.REPLACE,
+            before={"image": "old", "size": 1},
+            after={"image": "new", "size": 2},
+            replace_paths=[["image"]],
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this  (replace)",
+        '    ├── image = "old" → "new"  (forces replacement)',
+        "    └── size = 1 → 2",
+    ]
+
+
+def test_both_replace_orders():
+    # Red if create-before-destroy loses its flag, or delete-first gains one.
+    first = tree(change(action=Action.REPLACE, name="a", before={}, after={}))
+    second = tree(
+        change(
+            action=Action.REPLACE,
+            name="b",
+            before={},
+            after={},
+            create_before_destroy=True,
+        )
+    )
+
+    assert first == ["└── x_thing.a  (replace)"]
+    assert second == ["└── x_thing.b  (replace, new one first)"]
+
+
+# --- the compact view ------------------------------------------------------
+
+
+def _servers():
+    return [
+        change(module=(("hosts", "a.example"), ("disk", 0))),
+        change(module=(("hosts", "a.example"), ("disk", 1)), action=Action.REPLACE),
+        change(module=(("hosts", "a.example"), ("disk", 2)), action=Action.REPLACE),
+        change(module=(("hosts", "a.example"), ("fw", None), ("rules", None))),
+        change(module=(("hosts", "a.example"), ("fw", None)), name="x"),
+        change(module=(("hosts", "a.example"), ("fw", None)), name="y"),
+    ]
+
+
+def test_the_compact_view_rolls_up_below_the_module_key_and_one_level():
+    # Red if compact_depth is wrong, or rolled_up does not count.
+    lines = tree(*_servers())
+
+    assert lines == [
+        "└── hosts",
+        '    └── "a.example"',
+        f"        ├── disk  (create, replace {TIMES}2)",
+        f"        └── fw  (create {TIMES}3)",
+    ]
+
+
+def test_compact_depth_without_a_key_is_the_call_and_one_level():
+    lines = tree(
+        change(module=(("net", None), ("fw", None), ("deep", None))),
+        change(module=(("net", None), ("vpc", None))),
+    )
+
+    assert lines == ["└── net", "    ├── fw  (create)", "    └── vpc  (create)"]
+
+
+def test_a_roll_up_with_flags_separates_tags_with_semicolons():
+    lines = tree(
+        change(module=(("m", None), ("a", None))),
+        change(
+            module=(("m", None), ("a", None), ("b", None)),
+            importing=True,
+            action=Action.UPDATE,
+        ),
+    )
+
+    assert lines == ["└── m", "    └── a  (create; update, importing)"]
+
+
+def test_ascii_draws_the_count_and_the_arrow_in_ascii():
+    # Red if --ascii lets the multiplication sign or the arrow through.
+    compact = tree(*_servers(), ascii=True)
+    detailed = tree(
+        change(action=Action.UPDATE, before={"a": 1}, after={"a": 2}),
+        detailed=True,
+        ascii=True,
+    )
+
+    assert "(create, replace x2)" in compact[2]
+    assert detailed[-1] == "    `-- a = 1 -> 2"
+
+
+# --- the two groupings -----------------------------------------------------
+
+
+def test_grouping_by_config_puts_the_object_under_the_config():
+    text = render_tree(
+        [ConfigPlan(name="c", failed=False, changes=tuple(_servers()))],
+        group="config",
+        detailed=False,
+        color=False,
+        width=None,
+    )
+
+    assert text.startswith('c  +4 -/+2\n└── hosts\n    └── "a.example"\n')
+
+
+def test_grouping_by_action_drops_the_action_from_each_node():
+    # Red if with_action is ignored: `(create)` would repeat the parent.
+    text = render_tree(
+        [ConfigPlan(name="c", failed=False, changes=tuple(_servers()))],
+        group="action",
+        detailed=False,
+        color=False,
+        width=None,
+    )
+
+    assert text.split("\n\n")[0].split("\n") == [
+        "create  +4",
+        "└── c  +4",
+        "    └── hosts",
+        '        └── "a.example"',
+        "            ├── disk",
+        f"            └── fw  ({TIMES}3)",
+        "replace  -/+2",
+        "└── c  -/+2",
+        "    └── hosts",
+        '        └── "a.example"',
+        f"            └── disk  ({TIMES}2)",
+    ]
+
+
+def test_grouping_by_action_keeps_the_flags():
+    text = render_tree(
+        [
+            ConfigPlan(
+                name="c",
+                failed=False,
+                changes=(
+                    change(
+                        action=Action.REPLACE,
+                        before={},
+                        after={},
+                        create_before_destroy=True,
+                    ),
+                ),
+            )
+        ],
+        group="action",
+        detailed=True,
+        color=False,
+        width=None,
+    )
+
+    assert "    └── x_thing.this  (new one first)\n" in text
+
+
+def test_grouping_by_action_keeps_the_name_a_crowded_instance_shows():
+    # Crowding is the config's, so a bucket holding one of two resources
+    # still names it. Red if render_tree passes the bucket's own crowding.
+    text = render_tree(
+        [
+            ConfigPlan(
+                name="c",
+                failed=False,
+                changes=(
+                    change(module=HOSTS_A, name="a"),
+                    change(module=HOSTS_A, name="b", action=Action.DELETE),
+                ),
+            )
+        ],
+        group="action",
+        detailed=False,
+        color=False,
+        width=None,
+    )
+
+    assert '        └── "a.example"\n            └── a\n' in text
+
+
+# --- outputs ---------------------------------------------------------------
+
+
+def output(name, action, after, before=None, unknown=False):
+    return OutputChange(
+        config="c",
+        name=name,
+        action=action,
+        actions=(action.value,),
+        before=before,
+        after=after,
+        after_unknown=unknown,
+        sensitive=False,
+    )
+
+
+def test_outputs_sit_last_under_an_outputs_node():
+    # Red if outputs sort among the resources, or are not nested.
+    lines = tree(
+        change(type_="z_last", name="r"),
+        outputs=[
+            output("ip", Action.CREATE, "10.0.0.1"),
+            output("cfg", Action.UPDATE, {"a": 2}, before={"a": 1}),
+            output("pw", Action.UPDATE, MASKED, before=MASKED),
+        ],
+        detailed=True,
+    )
+
+    assert lines == [
+        "├── z_last.r  (create)",
+        "└── outputs",
+        "    ├── cfg  (update)",
+        "    │   └── a = 1 → 2",
+        '    ├── ip = "10.0.0.1"  (create)',
+        "    └── pw = <masked>  (update)",
+    ]

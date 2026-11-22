@@ -234,13 +234,13 @@ def test_group_and_detailed_reach_the_renderer(capsys):
     )
 
     assert out.startswith("create  +5\n")
-    assert 'input.name = "b.example"' in out
+    assert 'name = "b.example"' in out
 
 
 def test_ascii_reaches_the_renderer(capsys):
     _, out, _ = run(capsys, "--ascii", f"m={FIXTURE_PLANS}/modules.json")
 
-    assert "|-- create" in out
+    assert "|-- hosts" in out
 
 
 # --- the interactive interface (#8) ---------------------------------------
@@ -353,6 +353,8 @@ def test_detailed_reaches_the_table(capsys):
 
 # --- wrapping --------------------------------------------------------------
 
+# A tree line with a tag that wraps, whole.
+MOVED = "(move, from terraform_data.renamed_old)"
 DISK0 = 'module.hosts["b.example"].module.disks.terraform_data.disk[0]'
 TWO_PLANS = (f"e={FIXTURE_PLANS}/every_action.json", f"m={FIXTURE_PLANS}/modules.json")
 
@@ -362,49 +364,68 @@ def test_nothing_wraps_when_stdout_is_not_a_terminal(capsys, format_):
     _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
     lines = out.splitlines()
 
-    assert max(len(line) for line in lines) > 80
     assert any(line.startswith("Summary: ") and "0 clean" in line for line in lines)
 
     if format_ == "table":
+        assert max(len(line) for line in lines) > 80
         assert any(DISK0 in line for line in lines)
 
     else:
-        assert any(line.endswith("content_sha512, id]") for line in lines)
+        assert any(line.endswith(MOVED) for line in lines)
 
 
 @pytest.mark.parametrize("format_", ["tree", "table"])
 def test_width_wraps_every_line_including_the_summary(capsys, format_):
-    _, out, _ = run(capsys, "--format", format_, "--width", "60", *TWO_PLANS)
+    width = 60 if format_ == "table" else 40
+    _, out, _ = run(capsys, "--format", format_, "--width", str(width), *TWO_PLANS)
+    lines = out.splitlines()
 
-    assert max(len(line) for line in out.splitlines()) <= 60
-    assert not any(DISK0 in line for line in out.splitlines())
+    assert not any(line.endswith(MOVED) for line in lines)
+    assert lines[-1].strip() == "0 clean"
+
+    # A tree's tag wraps but a piece of it stays whole, so only the table
+    # holds every line to the width.
+    if format_ == "table":
+        assert max(len(line) for line in lines) <= width
+        assert not any(DISK0 in line for line in lines)
+
+    else:
+        assert any(line.endswith("(move,") for line in lines)
 
 
 @pytest.mark.parametrize("format_", ["tree", "table"])
 def test_a_terminal_wraps_to_its_width(capsys, monkeypatch, format_):
-    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: 60)
+    width = 60 if format_ == "table" else 40
+    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: width)
 
     _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
+    lines = out.splitlines()
 
-    assert max(len(line) for line in out.splitlines()) <= 60
+    assert lines[-1].strip() == "0 clean"
+
+    if format_ == "table":
+        assert max(len(line) for line in lines) <= width
+
+    else:
+        assert any(line.endswith("(move,") for line in lines)
 
 
 @pytest.mark.parametrize("format_", ["tree", "table"])
 def test_no_wrap_keeps_every_row_on_one_line_even_on_a_terminal(
     capsys, monkeypatch, format_
 ):
-    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: 60)
+    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: 40)
 
     _, out, _ = run(capsys, "--format", format_, "--no-wrap", *TWO_PLANS)
 
     lines = out.splitlines()
-    assert max(len(line) for line in lines) > 80
 
     if format_ == "table":
+        assert max(len(line) for line in lines) > 80
         assert any(DISK0 in line for line in lines)
 
     else:
-        assert any(line.endswith("content_sha512, id]") for line in lines)
+        assert any(line.endswith(MOVED) for line in lines)
 
 
 @pytest.mark.parametrize(
@@ -496,7 +517,7 @@ def test_a_stream_that_cannot_encode_box_glyphs_gets_ascii(monkeypatch, encoding
 
     output = buffer.getvalue().decode(encoding)
     assert status == EXIT_OK
-    assert "|-- create" in output
+    assert "|-- hosts" in output
     assert "├" not in output
 
 
@@ -576,7 +597,7 @@ def test_a_utf8_stream_keeps_the_box_glyphs(monkeypatch):
     main([f"m={FIXTURE_PLANS}/modules.json"])
     stream.flush()
 
-    assert "├── create" in buffer.getvalue().decode("utf-8")
+    assert "├── hosts" in buffer.getvalue().decode("utf-8")
 
 
 # --- a closed pipe ---------------------------------------------------------
@@ -704,16 +725,16 @@ def test_explain_masking_lists_each_mask_with_its_rule_and_source(capsys, write_
 
     assert status == EXIT_OK
     _, explained = out.split("\nMasked:\n")
-    address = "module.m[(sensitive)#1].x_thing.a"
+    address = "module.m[<masked>#1].x_thing.a"
     source = f"collected from {address} after.pw"
 
     assert explained.splitlines() == [
-        f"  s: {address} instance key [(sensitive)#1]: exact, "
+        f"  s: {address} instance key [<masked>#1]: exact, "
         f"collected from {address} after.label",
         f"  s: {address} value copy: exact, {source}",
         f"  s: {address} value label: mark",
         f"  s: {address} value pw: mark",
-        f"  s: {address} key tags[(sensitive)#1]: exact, {source}",
+        f"  s: {address} key tags[<masked>#1]: exact, {source}",
         f"  s: {address} value url: substring, {source}",
     ]
 
@@ -744,7 +765,7 @@ def test_explain_masking_never_shows_a_secret_its_length_or_hash(capsys, write_p
 
             # Positive control: the section is there and has something in it.
             assert "Masked:\n  s: " in out
-            assert "  c: x_thing.db[(sensitive)#1] instance key" in explained
+            assert "  c: x_thing.db[<masked>#1] instance key" in explained
             assert CANARY not in out
 
             for secret in secrets:
@@ -801,7 +822,7 @@ def test_a_masked_instance_key_renders_bare_in_the_tree_and_table(capsys, write_
     _, tree, _ = run(capsys, "--width", "200", f"s={path}")
     _, table, _ = run(capsys, "--format", "table", "--width", "200", f"s={path}")
 
-    assert "(sensitive)#1  [a]" in tree
-    assert '"(sensitive)' not in tree
-    assert "module.m[(sensitive)#1].x_thing.a" in table
-    assert '"(sensitive)' not in table
+    assert "<masked>#1  (create)" in tree
+    assert '"<masked>' not in tree
+    assert "module.m[<masked>#1].x_thing.a" in table
+    assert '"<masked>' not in table
