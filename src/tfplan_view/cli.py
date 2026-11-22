@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import io
 import os
 import shutil
@@ -10,7 +11,7 @@ import sys
 from collections.abc import Sequence
 
 from tfplan_view import __version__
-from tfplan_view.model import load_config
+from tfplan_view.model import ConfigPlan, load_config
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
@@ -74,7 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--interactive",
         action="store_true",
-        help="open the interactive interface (needs the `tui` extra)",
+        help="open the tree in an interactive interface (needs the `tui` "
+        "extra); not with --format table",
     )
 
     parser.add_argument(
@@ -89,11 +91,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="draw the tree or the table with ASCII characters instead of box drawing",
     )
 
-    parser.add_argument(
+    wrapping = parser.add_mutually_exclusive_group()
+
+    wrapping.add_argument(
         "--no-wrap",
         action="store_true",
-        help="never wrap to the terminal's width, so each table row is one "
-        "line (for grep)",
+        help="never wrap, even on a terminal, so each table row is one line "
+        "(output that is not a terminal never wraps)",
+    )
+
+    wrapping.add_argument(
+        "--width",
+        type=_positive_int,
+        metavar="N",
+        help="wrap to N columns, terminal or not",
     )
 
     parser.add_argument(
@@ -105,6 +116,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"not a positive whole number: {text!r}")
+
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return its exit status."""
     parser = build_parser()
@@ -112,10 +135,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     # argparse itself exits 2 on a usage error, which is the contract's code.
     args = parser.parse_args(argv)
 
-    # Refused before any plan is read, so an unbuilt output is a usage error
+    # Refused before any plan is read, so a bad combination is a usage error
     # whatever the sources are.
-    if args.interactive:
-        print(f"{PROG}: --interactive is not implemented yet (#8)", file=sys.stderr)
+    if args.interactive and args.format == "table":
+        parser.print_usage(sys.stderr)
+        print(
+            f"{PROG}: error: --interactive shows the tree; "
+            "it cannot be combined with --format table",
+            file=sys.stderr,
+        )
         return EXIT_USAGE
 
     try:
@@ -135,6 +163,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_INPUT
 
+    if args.interactive:
+        return interactive(configs, args)
+
     out = sys.stdout
     glyphs = UNICODE_TABLE_GLYPHS if args.format == "table" else "".join(UNICODE_GLYPHS)
     unicode_ok = can_encode(out, glyphs)
@@ -144,20 +175,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if isinstance(out, io.TextIOWrapper):
         out.reconfigure(errors="backslashreplace")
 
-    width = None if args.no_wrap else output_width()
     options = {
         "group": args.group,
         "detailed": args.detailed,
         "color": use_color(args.no_color),
         "ascii": args.ascii or not unicode_ok,
+        "width": None if args.no_wrap else args.width or output_width(),
+        "encoding": stream_encoding(out),
     }
 
     if args.format == "table":
-        text = render_table(configs, width=width, **options)
+        text = render_table(configs, **options)
 
     else:
-        # The tree takes no "no width"; one no line can reach is the same.
-        text = render_tree(configs, width=width or sys.maxsize, **options)
+        text = render_tree(configs, **options)
 
     try:
         out.write(text)
@@ -173,6 +204,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_OK
 
 
+def interactive(configs: Sequence[ConfigPlan], args: argparse.Namespace) -> int:
+    """Run the interactive interface, or exit 2 when its extra is missing."""
+    from tfplan_view.tui import TextualMissing, run_interactive
+
+    try:
+        return run_interactive(configs, group=args.group, detailed=args.detailed)
+    except TextualMissing as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+def stream_encoding(stream: object) -> str:
+    """``stream``'s encoding by its codec name, ASCII when it has none."""
+    try:
+        return codecs.lookup(getattr(stream, "encoding", None) or "ascii").name
+    except LookupError:
+        return "ascii"
+
+
 def can_encode(stream: object, text: str) -> bool:
     """Whether ``stream``'s encoding can write ``text``."""
     encoding = getattr(stream, "encoding", None) or "ascii"
@@ -185,10 +235,14 @@ def can_encode(stream: object, text: str) -> bool:
     return True
 
 
-def output_width() -> int:
-    """The terminal's width, or the default when stdout is not one."""
+def output_width() -> int | None:
+    """The terminal's width; None, no wrapping, when stdout is not one.
+
+    Like ``ls``, output read by a program is not wrapped, so ``| grep``
+    never misses a wrapped address.
+    """
     if not sys.stdout.isatty():
-        return DEFAULT_WIDTH
+        return None
 
     return shutil.get_terminal_size((DEFAULT_WIDTH, 24)).columns
 
