@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "tfplan-view"
-version = "0.2.0"
+version = "1.0.0"
 description = "A compact, grouped view of one or more Terraform/OpenTofu plans."
 readme = "README.md"
 license = "MIT"
