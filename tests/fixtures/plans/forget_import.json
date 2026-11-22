@@ -1,0 +1,279 @@
+{
+  "applyable": true,
+  "complete": true,
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.terraform.io/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.terraform.io/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "random_id.imported",
+          "expressions": {
+            "byte_length": {
+              "constant_value": 4
+            }
+          },
+          "mode": "managed",
+          "name": "imported",
+          "provider_config_key": "random",
+          "schema_version": 0,
+          "type": "random_id"
+        },
+        {
+          "address": "random_id.imported_replaced",
+          "expressions": {
+            "byte_length": {
+              "constant_value": 6
+            },
+            "keepers": {
+              "constant_value": {
+                "k": "v"
+              }
+            }
+          },
+          "mode": "managed",
+          "name": "imported_replaced",
+          "provider_config_key": "random",
+          "schema_version": 0,
+          "type": "random_id"
+        }
+      ]
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "random_id.imported",
+          "mode": "managed",
+          "name": "imported",
+          "provider_name": "registry.terraform.io/hashicorp/random",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "random_id",
+          "values": {
+            "b64_std": "p+9hUg==",
+            "b64_url": "p-9hUg",
+            "byte_length": 4,
+            "dec": "2817483090",
+            "hex": "a7ef6152",
+            "id": "p-9hUg",
+            "keepers": null,
+            "prefix": null
+          }
+        },
+        {
+          "address": "random_id.imported_replaced",
+          "mode": "managed",
+          "name": "imported_replaced",
+          "provider_name": "registry.terraform.io/hashicorp/random",
+          "schema_version": 0,
+          "sensitive_values": {
+            "keepers": {}
+          },
+          "type": "random_id",
+          "values": {
+            "byte_length": 6,
+            "keepers": {
+              "k": "v"
+            },
+            "prefix": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.16.5",
+    "values": {
+      "root_module": {
+        "resources": [
+          {
+            "address": "random_id.imported",
+            "mode": "managed",
+            "name": "imported",
+            "provider_name": "registry.terraform.io/hashicorp/random",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "random_id",
+            "values": {
+              "b64_std": "p+9hUg==",
+              "b64_url": "p-9hUg",
+              "byte_length": 4,
+              "dec": "2817483090",
+              "hex": "a7ef6152",
+              "id": "p-9hUg",
+              "keepers": null,
+              "prefix": null
+            }
+          },
+          {
+            "address": "random_id.imported_replaced",
+            "mode": "managed",
+            "name": "imported_replaced",
+            "provider_name": "registry.terraform.io/hashicorp/random",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "random_id",
+            "values": {
+              "b64_std": "AAAAAAAA",
+              "b64_url": "AAAAAAAA",
+              "byte_length": 6,
+              "dec": "0",
+              "hex": "000000000000",
+              "id": "AAAAAAAA",
+              "keepers": null,
+              "prefix": null
+            }
+          },
+          {
+            "address": "terraform_data.forgotten",
+            "mode": "managed",
+            "name": "forgotten",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "input": "left-in-place",
+              "output": "left-in-place",
+              "store": null,
+              "triggers_replace": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "random_id.imported",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "b64_std": "p+9hUg==",
+          "b64_url": "p-9hUg",
+          "byte_length": 4,
+          "dec": "2817483090",
+          "hex": "a7ef6152",
+          "id": "p-9hUg",
+          "keepers": null,
+          "prefix": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {},
+        "before": {
+          "b64_std": "p+9hUg==",
+          "b64_url": "p-9hUg",
+          "byte_length": 4,
+          "dec": "2817483090",
+          "hex": "a7ef6152",
+          "id": "p-9hUg",
+          "keepers": null,
+          "prefix": null
+        },
+        "before_sensitive": {},
+        "importing": {
+          "id": "p-9hUg"
+        }
+      },
+      "mode": "managed",
+      "name": "imported",
+      "provider_name": "registry.terraform.io/hashicorp/random",
+      "type": "random_id"
+    },
+    {
+      "action_reason": "replace_because_cannot_update",
+      "address": "random_id.imported_replaced",
+      "change": {
+        "actions": [
+          "delete",
+          "create"
+        ],
+        "after": {
+          "byte_length": 6,
+          "keepers": {
+            "k": "v"
+          },
+          "prefix": null
+        },
+        "after_sensitive": {
+          "keepers": {}
+        },
+        "after_unknown": {
+          "b64_std": true,
+          "b64_url": true,
+          "dec": true,
+          "hex": true,
+          "id": true,
+          "keepers": {}
+        },
+        "before": {
+          "b64_std": "AAAAAAAA",
+          "b64_url": "AAAAAAAA",
+          "byte_length": 6,
+          "dec": "0",
+          "hex": "000000000000",
+          "id": "AAAAAAAA",
+          "keepers": null,
+          "prefix": null
+        },
+        "before_sensitive": {},
+        "importing": {
+          "id": "AAAAAAAA"
+        },
+        "replace_paths": [
+          [
+            "keepers"
+          ]
+        ]
+      },
+      "mode": "managed",
+      "name": "imported_replaced",
+      "provider_name": "registry.terraform.io/hashicorp/random",
+      "type": "random_id"
+    },
+    {
+      "action_reason": "delete_because_no_resource_config",
+      "address": "terraform_data.forgotten",
+      "change": {
+        "actions": [
+          "forget"
+        ],
+        "after": null,
+        "after_sensitive": false,
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": "left-in-place",
+          "output": "left-in-place",
+          "store": null,
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "mode": "managed",
+      "name": "forgotten",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.16.5",
+  "timestamp": "2000-01-01T00:00:00Z"
+}

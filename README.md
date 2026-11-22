@@ -8,9 +8,14 @@ config in one place, grouped by config or by action. It is layout-agnostic:
 the caller, usually a repository's own wrapper script, creates the plan
 JSON, passes it in and cleans it up afterwards. `tfplan-view` only reads.
 
-**Status:** the package, the command line and input validation are in
-place. Rendering is not implemented yet, so a valid invocation reads and
-checks every plan, then exits 1 saying so.
+It reads **only that JSON**. It does not read a saved plan file, the
+binary (zip) file `terraform plan -out=tfplan` writes; convert one first
+with `terraform show -json tfplan > tfplan.json`. Support for saved plan
+files is tracked in #13.
+
+**Status:** the package, the command line, input validation and the change
+model are in place. Rendering is not implemented yet, so a valid invocation
+reads, checks and models every plan, then exits 1 saying so.
 
 ## Install
 
@@ -28,7 +33,8 @@ pipx install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-v
 uv tool install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-view.git'
 ```
 
-The core has no runtime dependencies and needs Python 3.11 or later.
+The core needs Python 3.11 or later and one runtime dependency, Pydantic
+2.5 or later (the first release with `JsonValue`).
 
 ## Usage
 
@@ -37,18 +43,27 @@ tfplan-view [--format tree|table] [--group config|action] [--detailed]
             [--interactive] [--no-color] SOURCE...
 ```
 
+Defaults: `--format tree`, `--group config`.
+
 | `SOURCE` | Meaning |
 |----------|---------|
 | `NAME=PATH` | plan JSON from `terraform show -json` (or `tofu show -json`) |
 | `NAME=!` | that config failed to plan: rendered as failed, never as clean |
 | `DIR` | each `DIR/<name>.json` is a plan; `DIR/<name>.failed` marks a failure |
 
+Every plan must be the JSON `show -json` prints, never the saved plan file
+itself; a saved plan file is refused with exit 1. Convert it first:
+
+```sh
+terraform show -json tfplan > tfplan.json   # or: tofu show -json tfplan
+```
+
+Reading saved plan files directly is tracked in #13.
+
 An argument containing `=` is `NAME=PATH` or `NAME=!`; anything else is a
 directory. Only the first `=` splits, so `NAME=a=b.json` reads the file
 `a=b.json`, and a file literally named `!` is reachable as `NAME=./!`. A
 config name may appear only once across all sources.
-
-Defaults: `--format tree`, `--group config`.
 
 | Exit | Meaning |
 |------|---------|
@@ -56,10 +71,11 @@ Defaults: `--format tree`, `--group config`.
 | 1 | unreadable or invalid input |
 | 2 | usage error |
 
-Exit 1 covers a missing or unreadable file, a file that is not JSON or not a
-plan, a `DIR` that is missing or holds no plans, and a `DIR` holding both
-`<name>.json` and `<name>.failed`. Exit 2 covers a malformed `SOURCE`, an
-unknown option or value, and a config name given twice.
+Exit 1 covers a missing or unreadable file, a saved plan file, a file that
+is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
+`DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
+malformed `SOURCE`, an unknown option or value, and a config name given
+twice.
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:
@@ -77,11 +93,83 @@ done
 tfplan-view "$tmp"
 ```
 
+## What it shows
+
+Each config is shown as one of three states: **failed** (given as `NAME=!`
+or `DIR/<name>.failed`, or a plan whose `errored` is true), **clean** (it
+planned and nothing changes), or its changes. A failure never reads as
+clean.
+
+| Action | From the plan's `actions` |
+|--------|---------------------------|
+| `create` | `["create"]` |
+| `update` | `["update"]` |
+| `delete` | `["delete"]` |
+| `replace` | `["delete", "create"]` (`-/+`) or `["create", "delete"]` (`+/-`); which order is kept |
+| `replace`, flagged as forgetting | `["forget", "create"]` or `["create", "forget"]`: the old object leaves state rather than being destroyed |
+| `move` | `["no-op"]` with a `previous_address` from a `moved` block |
+| `forget` | `["forget"]`: removed from state by a `removed` block, not destroyed |
+| `import` | `["no-op"]` that is importing; an import that also updates or replaces keeps that action and is flagged as importing |
+
+Any other `no-op`, and every `read`, is not shown. An action list outside
+this table is shown as `other`, carrying the plan's own action names; a
+valid plan is never refused for its actions. A change to a deposed object
+names the object. Output changes are mapped the same way.
+
+Only `format_version` 1.x is read, and the input must be a plan (it has
+`resource_changes` or `planned_values`), not state.
+
 ## Plans contain secrets
 
 Plan JSON carries sensitive values in plain text, including those Terraform
 masks on screen. Write plans somewhere only you can read, never commit them,
 and delete them once rendered. `tfplan-view` never writes plan data to disk.
+
+### What is masked
+
+Every output is built from one change model, and secrets are masked while
+that model is built, so no output mode sees an unmasked value. A masked
+value is shown as the fixed string `(sensitive)`, never as its length or a
+hash; a masked map key is `(sensitive)#1`, `(sensitive)#2`, and so on.
+
+**No prior value is kept.** The model holds the names of the attributes that
+change and the planned (`after`) value, never the `before` value, and an
+output only its planned value. A secret that exists only in the prior
+state, such as a deleted resource's, a rotated password's old value, or an
+attribute whose mark the prior state lost, has nowhere to appear.
+
+The planned value is masked by two rules, and either alone leaks on real
+plans:
+
+- **By mark.** Anything `after_sensitive` marks, at any depth; a list whose
+  marks are a different length from it; a value whose marks have a
+  different shape and mark anything; and the whole value of an output that
+  is marked or declared `sensitive`. Where a value is masked, what the plan
+  says is unknown under it is reduced to one true or false.
+- **By value.** Every value found under a mark (prior marks included), and
+  every value and default of a variable declared `sensitive`, is
+  remembered. Any string, map key, address or attribute name that equals a
+  remembered string is masked, and so is any string containing one 6
+  characters or longer. A number is compared by value, so `8080`, `8080.0`
+  and `"8080"` all match a sensitive `8080`. This catches the copies
+  providers make into attributes nothing marks, such as a computed `output`
+  derived from a sensitive `input`.
+
+What it cannot catch:
+
+- a sensitive boolean, or a sensitive number of fewer than 3 digits, copied
+  somewhere unmarked: neither is remembered, since every plan is full of
+  them. Where they are marked they are masked;
+- a secret transformed before it is copied (upper-cased, base64-encoded,
+  hashed, split), or a secret under 6 characters embedded in a longer
+  string;
+- a map key, unless the whole map is marked: a mark on a value does not
+  mark its key;
+- a value passed to a child module's variable declared `sensitive`: the
+  plan does not record module variable values, so only the marks the
+  module propagates, and the variable's default, protect it;
+- a secret that the provider and the plan never mark and no sensitive
+  variable carries.
 
 ## Development
 

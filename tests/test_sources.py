@@ -1,3 +1,4 @@
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,34 @@ def test_load_plan_rejects_non_utf8(tmp_path):
 
     with pytest.raises(InputError, match="not UTF-8"):
         load_plan(Source("servers", path))
+
+
+def test_load_plan_names_a_saved_plan_file(tmp_path):
+    # A real saved plan is a zip; this is one holding a canary.
+    path = tmp_path / "servers.tfplan"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("tfplan", "SENSITIVE-CANARY-ZIP")
+
+    with pytest.raises(InputError, match="a saved plan file") as info:
+        load_plan(Source("servers", path))
+
+    assert "terraform show -json" in str(info.value)
+    assert "SENSITIVE-CANARY" not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b'{"password": "SENSITIVE-CANARY-J", ', b"\xff SENSITIVE-CANARY-U"],
+    ids=["not-json", "not-utf8"],
+)
+def test_load_plan_chains_no_exception_holding_the_file(tmp_path, content):
+    # JSONDecodeError.doc and UnicodeDecodeError.object hold the whole file.
+    path = tmp_path / "servers.json"
+    path.write_bytes(content)
+
+    with pytest.raises(InputError) as info:
+        load_plan(Source("servers", path))
+
+    assert info.value.__cause__ is None
+    assert info.value.__suppress_context__
+    assert "SENSITIVE-CANARY" not in str(info.value)
