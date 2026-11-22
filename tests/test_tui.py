@@ -76,7 +76,7 @@ def test_outline_holds_no_canary(group, detailed):
     labels = plain_labels(tui.outline(every_case(), group=group, detailed=detailed))
 
     # A detailed outline of the sensitive fixture shows its masked values.
-    assert any("(sensitive)" in label for label in labels) == detailed
+    assert any("<masked>" in label for label in labels) == detailed
     assert not [label for label in labels if CANARY in label]
 
 
@@ -278,7 +278,7 @@ def test_d_toggles_detail():
 
     assert not any(" = " in label for label in compact)
     assert any(label.startswith("id = ") for label in detailed)
-    assert any("(sensitive)" in label for label in detailed)
+    assert any("<masked>" in label for label in detailed)
     assert "detailed view" in line
 
 

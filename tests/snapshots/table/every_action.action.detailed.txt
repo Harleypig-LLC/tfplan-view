@@ -24,7 +24,7 @@
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./replaced.txt"                                                │
-│   sensitive_content = (sensitive)                                            │
+│   sensitive_content = <masked>                                               │
 ├──────────────┬─────────┬────────────────┬─────────────────┬──────────────────┤
 │ every_action │ replace │ terraform_data │ terraform_data. │ (-/+) id,        │
 │              │         │                │ replaced        │ output,          │

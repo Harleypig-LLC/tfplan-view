@@ -206,10 +206,10 @@ def test_no_canary_in_any_rendered_output(tool, group, detailed, color):
 
 
 def test_masks_are_bare_and_a_plan_string_spelling_one_is_quoted():
-    output = _detailed_after({"real": "(sensitive)", "masked": MASKED})
+    output = _detailed_after({"real": "<masked>", "masked": MASKED})
 
-    assert '  real = "(sensitive)"' in output
-    assert "  masked = (sensitive)" in output
+    assert '  real = "<masked>"' in output
+    assert "  masked = <masked>" in output
 
 
 @pytest.mark.parametrize("tool", TOOLS)

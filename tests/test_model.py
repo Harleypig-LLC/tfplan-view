@@ -241,6 +241,7 @@ def _comparable(config: ConfigPlan) -> ConfigPlan:
     changes = tuple(
         c.model_copy(
             update={
+                "before": _without_tool_only(c.before),
                 "after": _without_tool_only(c.after),
                 "after_unknown": _without_tool_only(c.after_unknown),
             }
@@ -259,27 +260,160 @@ def test_terraform_and_opentofu_models_are_equal(case):
     assert terraform == tofu
 
 
-# --- no before values ------------------------------------------------------
-
-
-def test_the_model_holds_no_before_value():
-    assert "before" not in model.Change.model_fields
-    assert "before" not in model.OutputChange.model_fields
+# --- before values: update and replace only, masked by both sides --------
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-def test_a_secret_only_in_before_has_nowhere_to_appear(tool):
-    # Canaries 1, 2, 3 and 7 exist only on the before side: in values whose
-    # before marks were lost, and in a deleted resource and output.
-    data = _strip_marks(raw("sensitive", tool))
+def test_only_an_update_or_replace_keeps_a_before_value(tool):
+    # Red if before is kept for every action, or dropped for an update.
+    changes = by_address(built("every_action", tool))
+
+    assert changes["terraform_data.updated"].before["input"] == "v1"
+    assert changes["terraform_data.replaced"].before is not None
+    assert changes["terraform_data.created"].before is None
+    assert changes["terraform_data.destroyed"].before is None
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_a_secret_whose_before_mark_was_lost_is_masked_by_the_after_mark(tool):
+    # Canaries 1, 2, 3 sit in before values whose before marks are gone; the
+    # after marks still cover the paths. Red if before is masked by its own
+    # marks only (no merge_marks), or not collected under the merged marks.
+    data = copy.deepcopy(raw("sensitive", tool))
     data["variables"] = {}
+
+    for entry in data["resource_changes"]:
+        entry["change"]["before_sensitive"] = False
+
+    for change in data["output_changes"].values():
+        change["before_sensitive"] = False
 
     text = serialised(built("sensitive", tool, data))
 
-    # Positive control: the plan still holds them, unmarked.
-    for n in (1, 2, 3, 7):
+    for n in (1, 2, 3):
         assert f"{CANARY}-{n}" in json.dumps(data)
         assert f"{CANARY}-{n}" not in text
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_a_deleted_resource_has_no_before_value_to_leak(tool):
+    # Canary 7 is only in a deleted resource's before. With every mark and
+    # variable gone nothing knows it is a secret, so only not keeping a
+    # delete's before keeps it out. Red if before is kept for a delete.
+    data = _strip_marks(raw("sensitive", tool))
+    data["variables"] = {}
+
+    assert f"{CANARY}-7" in json.dumps(data)
+    assert f"{CANARY}-7" not in serialised(built("sensitive", tool, data))
+
+
+def _rotated_plan() -> dict:
+    """An update rotating a marked password, whose old value is copied,
+    unmarked, into another resource's after and into an output."""
+    return {
+        "format_version": "1.2",
+        "configuration": {"root_module": {}},
+        "resource_changes": [
+            {
+                "address": "x_user.a",
+                "mode": "managed",
+                "type": "x_user",
+                "name": "a",
+                "change": {
+                    "actions": ["update"],
+                    "before": {"password": "old-rotated-secret-1"},
+                    "after": {"password": "new-secret-value-2"},
+                    "before_sensitive": {"password": True},
+                    "after_sensitive": {"password": True},
+                    "after_unknown": {},
+                },
+            },
+            {
+                "address": "x_note.b",
+                "mode": "managed",
+                "type": "x_note",
+                "name": "b",
+                "change": {
+                    "actions": ["create"],
+                    "before": None,
+                    "after": {"text": "old-rotated-secret-1"},
+                    "before_sensitive": False,
+                    "after_sensitive": {},
+                    "after_unknown": {},
+                },
+            },
+        ],
+        "output_changes": {
+            "copy": {
+                "actions": ["update"],
+                "before": "old-rotated-secret-1",
+                "after": "unrelated",
+                "before_sensitive": False,
+                "after_sensitive": False,
+                "after_unknown": False,
+            }
+        },
+    }
+
+
+def test_a_before_only_secret_is_masked_where_it_is_copied():
+    # Red if the before side's masked values are not collected.
+    config = build_config(Plan("x", _rotated_plan()))
+    text = serialised(config)
+
+    assert "old-rotated-secret-1" not in text
+    changes = by_address(config)
+    assert changes["x_user.a"].before == {"password": model.MASKED}
+    assert changes["x_note.b"].after == {"text": model.MASKED}
+    assert config.outputs[0].before == model.MASKED
+
+
+def test_a_place_masked_on_both_sides_is_noted_once():
+    # Red if the before view notes a place the after view already noted.
+    config = build_config(Plan("x", _rotated_plan()))
+    password = [
+        n for n in config.masking if n.item == "x_user.a" and n.path == ("password",)
+    ]
+
+    assert len(password) == 1
+
+
+def test_a_place_only_the_before_side_masks_is_noted():
+    # The output's before is masked by value; its after is not masked.
+    config = build_config(Plan("x", _rotated_plan()))
+    notes = [n for n in config.masking if n.item == "output.copy"]
+
+    assert [(n.part, n.rule) for n in notes] == [("value", model.Rule.EXACT)]
+
+
+def test_merge_marks_masks_what_either_side_marks():
+    assert model.merge_marks({"a": True}, {"b": True}) == {"a": True, "b": True}
+    assert model.merge_marks([{}, {"x": True}], [{"y": True}, {}]) == [
+        {"y": True},
+        {"x": True},
+    ]
+    # Different lengths: a side with no mark yields; two marked sides mask all.
+    assert model.merge_marks([{}], [{}, {"x": True}]) == [{}, {"x": True}]
+    assert model.merge_marks([{"x": True}], [{}, {}]) == [{"x": True}]
+    assert model.merge_marks([{"x": True}], [{}, {"x": True}]) is True
+    assert model.merge_marks(False, None) is False
+
+
+def test_replace_paths_are_kept_and_cut_at_a_masked_key():
+    data = _synthetic({"image": "img", "m": {"k": 1}}, {}, actions=("delete", "create"))
+    change = data["resource_changes"][0]["change"]
+    change["before"] = {"image": "old", "m": {"secret-key-name-1": 1}}
+    change["before_sensitive"] = {}
+    change["replace_paths"] = [["image"], ["m", "secret-key-name-1"]]
+    data["variables"] = {"v": {"value": "secret-key-name-1"}}
+    data["configuration"]["root_module"] = {"variables": {"v": {"sensitive": True}}}
+
+    # Red if a masked key's text survives in replace_paths, or if the path
+    # is dropped instead of cut.
+    replaced = _change(data)
+
+    assert replaced.replace_paths == (("image",), ("m",))
+    assert "secret-key-name-1" not in serialised(build_config(Plan("x", data)))
 
 
 def test_a_deleted_output_carries_no_value():
@@ -1014,7 +1148,7 @@ def test_every_masked_value_carries_the_marker(case, tool):
         for leaf in _masked_and_plain(item.after)
     ]
 
-    # No fixture holds the text "(sensitive)" itself, so every hit is a mask.
+    # No fixture holds the text "<masked>" itself, so every hit is a mask.
     assert all(isinstance(leaf, Masked) for leaf in found)
 
     if case == "sensitive":
@@ -1028,7 +1162,7 @@ def test_by_value_and_key_masks_carry_the_marker():
                 "pw": "hunter22",
                 "copy": "hunter22",
                 "tags": {"hunter22": "v"},
-                "real": "(sensitive)",
+                "real": "<masked>",
             },
             {"pw": True},
         )

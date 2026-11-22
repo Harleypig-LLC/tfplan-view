@@ -2,13 +2,13 @@
 │ CONFIG    │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL      │
 ├───────────┼────────┼────────────────┼──────────────────────────┼─────────────┤
 │ sensitive │ create │ terraform_data │ terraform_data.created   │             │
-│   input.nested.deeper[0] = (sensitive)                                       │
+│   input.nested.deeper[0] = <masked>                                          │
 ├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
 │ sensitive │ update │ terraform_data │ terraform_data.in_list   │ input,      │
 │           │        │                │                          │ output      │
 │   id = "00000000-0000-4000-8000-000000000001"                                │
 │   input[0].name = "first"                                                    │
-│   input[0].token = (sensitive)                                               │
+│   input[0].token = <masked>                                                  │
 │   input[1].name = "second"                                                   │
 │   input[1].token = "visible-list-value"                                      │
 ├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
@@ -16,15 +16,15 @@
 │           │        │                │                          │ output      │
 │   id = "00000000-0000-4000-8000-000000000002"                                │
 │   input.plain = "visible-map-value"                                          │
-│   input.secret = (sensitive)                                                 │
+│   input.secret = <masked>                                                    │
 ├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
 │ sensitive │ update │ terraform_data │ terraform_data.top       │ input,      │
 │           │        │                │                          │ output      │
 │   id = "00000000-0000-4000-8000-000000000003"                                │
-│   input = (sensitive)                                                        │
+│   input = <masked>                                                           │
 ├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
 │ sensitive │ update │                │ output.secret_out        │             │
-│   (sensitive)                                                                │
+│   <masked>                                                                   │
 ├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
 │ sensitive │ delete │ terraform_data │ terraform_data.destroyed │             │
 └───────────┴────────┴────────────────┴──────────────────────────┴─────────────┘
