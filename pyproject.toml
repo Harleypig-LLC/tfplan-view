@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling>=1.27"]
-build-backend = "hatchling.build"
+requires = ["poetry-core>=2.0,<3"]
+build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "tfplan-view"
@@ -27,8 +27,13 @@ tfplan-view = "tfplan_view.cli:main"
 [dependency-groups]
 dev = ["pytest>=9", "ruff==0.17.6"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/tfplan_view"]
+[tool.poetry]
+packages = [{ include = "tfplan_view", from = "src" }]
+
+# Lock-time bound only, so the published requires-python stays uncapped:
+# textual declares python <4, and Poetry will not lock without matching it.
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

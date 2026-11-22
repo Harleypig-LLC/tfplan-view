@@ -173,14 +173,22 @@ What it cannot catch:
 
 ## Development
 
+Packaging and dependencies are managed with [Poetry][poetry] 2.x.
+
 ```sh
-uv sync                      # create .venv with the dev tools
-uv run pytest                # tests
-uv run ruff check .          # lint
-uv run ruff format --check . # format
-pre-commit install           # run the hooks on every commit
+poetry sync                      # install the package and the dev group
+poetry run pytest                # tests
+poetry run ruff check .          # lint
+poetry run ruff format --check . # format
+pre-commit install               # run the hooks on every commit
 pre-commit run --config .pre-commit-config-fix.yaml --all-files  # fix
 ```
+
+The version lives only in `pyproject.toml`; change it with
+`poetry version <rule>`, and the package reads it from its installed
+metadata.
+
+[poetry]: https://python-poetry.org/
 
 CI runs the tests and ruff on Python 3.11 and 3.14 for every pull request
 and every push to `main`, in one job whose check is named `ci`.
