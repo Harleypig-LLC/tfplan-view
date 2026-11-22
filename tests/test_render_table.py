@@ -19,7 +19,7 @@ from tests.test_render_tree import (
 from tfplan_view.model import MASKED, Action, Address, Change, ConfigPlan
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import render_tree
-from tfplan_view.summary import ACTION_ORDER
+from tfplan_view.summary import ACTION_ORDER, GroupBy
 
 TABLE_SNAPSHOTS = SNAPSHOTS / "table"
 
@@ -28,7 +28,12 @@ WIDTH = 80
 
 
 def render(
-    configs, group="config", detailed=False, color=False, ascii=False, width=WIDTH
+    configs,
+    group: GroupBy = "config",
+    detailed=False,
+    color=False,
+    ascii=False,
+    width: int | None = WIDTH,
 ):
     return render_table(
         configs, group=group, detailed=detailed, color=color, ascii=ascii, width=width
