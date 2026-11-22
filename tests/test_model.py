@@ -1441,3 +1441,140 @@ def test_parse_address_splits_module_resource_and_key():
     for bad in ("module.a", "x_thing", 'x_thing.c["i"', "x_thing.c.d"):
         with pytest.raises(ValueError):
             model.parse_address(bad)
+
+
+# --- whole-marked outputs (#31) -------------------------------------------
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_a_whole_marked_output_masks_but_collects_nothing(tool):
+    data = raw("whole_marks", tool)
+    config = built("whole_marks", tool, data)
+    changes = by_address(config)
+
+    # Positive control: the output holds the keys, users and sizes under a
+    # mark of true on the whole map.
+    change = data["output_changes"]["server_configs"]
+    assert change["after_sensitive"] is True
+    assert set(change["after"]) == {"a.example", "b.example"}
+
+    [output] = config.outputs
+    assert output.after == MASK
+
+    # Its leaves were not collected, so the same names elsewhere show.
+    for key in ("a.example", "b.example"):
+        address = changes[f'module.hosts["{key}"].terraform_data.this'].address
+        assert address.module == (("hosts", key),)
+        assert not isinstance(address.module[0][1], Masked)
+
+    host = changes['module.hosts["a.example"].terraform_data.this']
+    assert host.after["input"]["user"] == "admin"
+    assert host.after["input"]["label"] == "a.example"
+
+    accounts = changes["terraform_data.accounts"].after["input"]
+    assert accounts["authorized_users"] == ["admin", "deploy"]
+    assert accounts["sizes"] == ["g6-standard-2", "g6-nanode-1"]
+
+    # The scalar secret is collected: marked, and in its unmarked copy.
+    assert host.after["input"]["password"] == MASK
+    assert isinstance(accounts["login"], Masked)
+    assert CANARY in json.dumps(data)
+    assert CANARY not in serialised(config)
+
+    assert [n.rule for n in config.masking if n.rule != model.Rule.MARK] == [
+        model.Rule.SUBSTRING
+    ]
+
+
+def _with_output(data: dict, after, after_sensitive) -> dict:
+    data["output_changes"] = {
+        "configs": {
+            "actions": ["create"],
+            "after": after,
+            "after_sensitive": after_sensitive,
+            "after_unknown": False,
+        }
+    }
+    return data
+
+
+@pytest.mark.parametrize(
+    ("value", "marks"),
+    [
+        ({"a.example": {"user": "admin"}}, True),
+        ({"a.example": {"user": "admin"}}, [True]),
+        ([{"user": "admin"}], {"a.example": True}),
+        ([{"user": "admin"}, {"user": "admin"}], [True]),
+    ],
+    ids=["whole", "list-marks-on-map", "map-marks-on-list", "short-marks"],
+)
+def test_an_output_masked_whole_collects_no_container(value, marks):
+    # A mark of true, and marks whose shape disagrees with the value, both
+    # mask the container whole; neither collects it.
+    data = _with_output(
+        _synthetic({"user": "admin", "host": "a.example"}, {}), value, marks
+    )
+    config = build_config(Plan("x", data))
+
+    assert config.outputs[0].after == MASK
+    assert config.changes[0].after == {"user": "admin", "host": "a.example"}
+
+
+def test_a_scalar_output_marked_whole_is_still_collected():
+    data = _with_output(
+        _synthetic({"copy": "hunter22", "url": "https://u:hunter22@h/"}, {}),
+        "hunter22",
+        True,
+    )
+
+    assert _after(data) == {"copy": MASK, "url": MASK}
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [{"m": True}, {"m": {"pw": True}}, {"l": True}, {"o": {"deeper": True}}],
+)
+def test_a_resource_collects_every_container_it_marks(marks):
+    after = {
+        "m": {"pw": "hunter22"},
+        "l": ["hunter22"],
+        "o": {"deeper": {"pw": "hunter22"}},
+        "copy": "hunter22",
+    }
+
+    assert _after(_synthetic(after, marks))["copy"] == MASK
+
+
+def test_a_set_marked_whole_collects_its_tokens():
+    # cty cannot mark one element of a set, so a provider marks it whole;
+    # the computed copy of one element is unmarked.
+    token = "tok3n-0123456789"
+    after = _after(
+        _synthetic({"x": ["plain", token], "computed": f"Bearer {token}"}, {"x": True})
+    )
+
+    assert after == {"x": MASK, "computed": MASK}
+
+
+def test_an_object_variables_secret_is_masked_wherever_it_appears():
+    data = _synthetic(
+        {
+            "a": "object-secret-1",
+            "url": "https://u:object-secret-1@db/app",
+            "k": {"object-secret-1": "v"},
+        },
+        {},
+    )
+    data["variables"] = {"o": {"value": {"pw": "object-secret-1"}}}
+    data["configuration"]["root_module"]["variables"] = {"o": {"sensitive": True}}
+
+    assert _after(data) == {"a": MASK, "url": MASK, "k": {f"{MASK}#1": "v"}}
+
+
+def test_a_container_default_of_a_sensitive_variable_is_collected():
+    data = _synthetic({"a": "default-secret-9"}, {})
+    data["configuration"]["root_module"]["variables"] = {
+        "o": {"sensitive": True, "default": ["default-secret-9"]}
+    }
+
+    assert _after(data) == {"a": MASK}

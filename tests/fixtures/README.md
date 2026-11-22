@@ -19,7 +19,8 @@ every file under `plans/` and `plans-tofu/` is the output of
 ## The plans contain sensitive canaries on purpose
 
 `sensitive` carries the strings `SENSITIVE-CANARY-1` to
-`SENSITIVE-CANARY-8`, and `ordinary` carries `SENSITIVE-CANARY-9`. They
+`SENSITIVE-CANARY-8`, `ordinary` carries `SENSITIVE-CANARY-9` and
+`whole_marks` carries `SENSITIVE-CANARY-10`. They
 are sentinels, not secrets, and they are in the plans in plain text
 because that is what real plan JSON does with a sensitive value. A test
 asserts that none of them appears in any output. Grep for
@@ -120,6 +121,23 @@ create, as stage1 is empty:
   rule masks it; `input.plain` is made of the ordinary values and must
   show.
 - outputs `hosts` (a map keyed by instance key) and `modules` (the keys).
+
+**`whole_marks`** — a whole-marked output (#31), as a servers config's
+`server_configs` output is. A local `servers` maps `a.example` and
+`b.example` to a user and a size, and a sensitive variable `password`
+holds canary 10. Everything is a create:
+
+- `output.server_configs` — the whole map, declared `sensitive`, so its
+  mark is `true` as a whole.
+- `module.hosts["a.example"].terraform_data.this` and its `b.example`
+  twin — the same keys as `for_each` keys; `input.user` is `admin`, and
+  `input.password` (canary 10) is marked on its own.
+- `terraform_data.accounts` — the users and sizes again, unmarked, and
+  `input.login` with canary 10 inside a longer string, made
+  `nonsensitive`.
+
+None of the keys, users or sizes may be masked; the output, the password
+and its unmarked copy must be.
 
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.

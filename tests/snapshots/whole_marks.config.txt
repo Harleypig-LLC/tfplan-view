@@ -1,0 +1,7 @@
+whole_marks  +3 outputs=1
+└── create  [accounts, output.server_configs]
+    └── hosts
+        ├── a.example  [this]
+        └── b.example  [this]
+
+Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean

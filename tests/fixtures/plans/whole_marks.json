@@ -1,0 +1,438 @@
+{
+  "applyable": true,
+  "complete": true,
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.terraform.io/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.terraform.io/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      },
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "module_calls": {
+        "hosts": {
+          "expressions": {
+            "host": {
+              "references": [
+                "each.key"
+              ]
+            },
+            "password": {
+              "references": [
+                "var.password"
+              ]
+            }
+          },
+          "for_each_expression": {
+            "references": [
+              "local.servers"
+            ]
+          },
+          "module": {
+            "resources": [
+              {
+                "address": "terraform_data.this",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.host",
+                      "var.password"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "this",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              }
+            ],
+            "variables": {
+              "host": {},
+              "password": {
+                "sensitive": true
+              }
+            }
+          },
+          "source": "../modules/host"
+        }
+      },
+      "outputs": {
+        "server_configs": {
+          "expression": {
+            "references": [
+              "local.servers"
+            ]
+          },
+          "sensitive": true
+        }
+      },
+      "resources": [
+        {
+          "address": "terraform_data.accounts",
+          "expressions": {
+            "input": {
+              "references": [
+                "var.password"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "accounts",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ],
+      "variables": {
+        "password": {
+          "default": "SENSITIVE-CANARY-10",
+          "sensitive": true
+        }
+      }
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "output_changes": {
+    "server_configs": {
+      "actions": [
+        "create"
+      ],
+      "after": {
+        "a.example": {
+          "size": "g6-standard-2",
+          "user": "admin"
+        },
+        "b.example": {
+          "size": "g6-nanode-1",
+          "user": "deploy"
+        }
+      },
+      "after_sensitive": true,
+      "after_unknown": false,
+      "before": null,
+      "before_sensitive": true
+    }
+  },
+  "planned_values": {
+    "outputs": {
+      "server_configs": {
+        "sensitive": true,
+        "type": [
+          "object",
+          {
+            "a.example": [
+              "object",
+              {
+                "size": "string",
+                "user": "string"
+              }
+            ],
+            "b.example": [
+              "object",
+              {
+                "size": "string",
+                "user": "string"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "a.example": {
+            "size": "g6-standard-2",
+            "user": "admin"
+          },
+          "b.example": {
+            "size": "g6-nanode-1",
+            "user": "deploy"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.hosts[\"a.example\"]",
+          "resources": [
+            {
+              "address": "module.hosts[\"a.example\"].terraform_data.this",
+              "mode": "managed",
+              "name": "this",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "password": true
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "label": "a.example",
+                  "password": "SENSITIVE-CANARY-10",
+                  "user": "admin"
+                },
+                "store": null,
+                "triggers_replace": null
+              }
+            }
+          ]
+        },
+        {
+          "address": "module.hosts[\"b.example\"]",
+          "resources": [
+            {
+              "address": "module.hosts[\"b.example\"].terraform_data.this",
+              "mode": "managed",
+              "name": "this",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "password": true
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "label": "b.example",
+                  "password": "SENSITIVE-CANARY-10",
+                  "user": "admin"
+                },
+                "store": null,
+                "triggers_replace": null
+              }
+            }
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "address": "terraform_data.accounts",
+          "mode": "managed",
+          "name": "accounts",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": {
+              "authorized_users": [
+                false,
+                false
+              ],
+              "sizes": [
+                false,
+                false
+              ]
+            },
+            "output": {}
+          },
+          "type": "terraform_data",
+          "values": {
+            "input": {
+              "authorized_users": [
+                "admin",
+                "deploy"
+              ],
+              "login": "ssh admin@a.example # SENSITIVE-CANARY-10",
+              "sizes": [
+                "g6-standard-2",
+                "g6-nanode-1"
+              ]
+            },
+            "store": null,
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.16.5",
+    "values": {
+      "outputs": {
+        "server_configs": {
+          "sensitive": true,
+          "type": [
+            "object",
+            {
+              "a.example": [
+                "object",
+                {
+                  "size": "string",
+                  "user": "string"
+                }
+              ],
+              "b.example": [
+                "object",
+                {
+                  "size": "string",
+                  "user": "string"
+                }
+              ]
+            }
+          ],
+          "value": {
+            "a.example": {
+              "size": "g6-standard-2",
+              "user": "admin"
+            },
+            "b.example": {
+              "size": "g6-nanode-1",
+              "user": "deploy"
+            }
+          }
+        }
+      },
+      "root_module": {}
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.accounts",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "authorized_users": [
+              "admin",
+              "deploy"
+            ],
+            "login": "ssh admin@a.example # SENSITIVE-CANARY-10",
+            "sizes": [
+              "g6-standard-2",
+              "g6-nanode-1"
+            ]
+          },
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "authorized_users": [
+              false,
+              false
+            ],
+            "sizes": [
+              false,
+              false
+            ]
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {
+            "authorized_users": [
+              false,
+              false
+            ],
+            "sizes": [
+              false,
+              false
+            ]
+          },
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "accounts",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].terraform_data.this",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "label": "a.example",
+            "password": "SENSITIVE-CANARY-10",
+            "user": "admin"
+          },
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "password": true
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"]",
+      "name": "this",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].terraform_data.this",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "label": "b.example",
+            "password": "SENSITIVE-CANARY-10",
+            "user": "admin"
+          },
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "password": true
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"]",
+      "name": "this",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.16.5",
+  "timestamp": "2000-01-01T00:00:00Z",
+  "variables": {
+    "password": {
+      "value": "SENSITIVE-CANARY-10"
+    }
+  }
+}

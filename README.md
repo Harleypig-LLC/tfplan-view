@@ -352,6 +352,19 @@ plans:
   This catches the copies providers make into attributes nothing marks,
   such as a computed `output` derived from a sensitive `input`.
 
+**A whole-marked output is masked, and nothing inside it is remembered.**
+Where an output's mark falls on a whole object, map, list or set, or its
+marks disagree with its shape, the output is masked by mark, but its keys
+and leaves are not remembered for by-value matching; only a scalar output
+is. An output is derived from values elsewhere in the plan, and a
+sensitive source there is remembered where it is, so the output's own
+leaves add little. Remembering them would turn every name in a sensitive
+config map (host names, users, sizes) into a secret, masked wherever it
+appears. Resources and sensitive variables are not read that way: a
+provider's mark on a whole map or set, and a variable's object, map or
+list value and default, are remembered leaf by leaf and key by key,
+since they are sometimes the only place a secret appears.
+
 A remembered string masks the strings containing it when it is
 **secret-shaped and 6 characters or more**, or **any shape and 16 or
 more**. It is secret-shaped when it holds a digit, any character other
@@ -413,6 +426,9 @@ What it cannot catch:
 - a secret embedded in a longer string when it is under 6 characters, or a
   plain name under 16: only a string equal to it is masked;
 - a secret embedded in a name: names are never masked by value;
+- a secret inside a whole-marked output, copied unmarked somewhere else:
+  an output's container is masked but not remembered, so only its source,
+  where it is marked or declared sensitive, masks the copy;
 - a map key, unless the whole map is marked: a mark on a value does not
   mark its key;
 - a value passed to a child module's variable declared `sensitive`: the

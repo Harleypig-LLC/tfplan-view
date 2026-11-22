@@ -215,9 +215,39 @@
 │ sensitive     │ delete  │ terraform_data │ terraform_data. │                 │
 │               │         │                │ destroyed       │                 │
 ├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
+│ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ accounts        │                 │
+│   input.authorized_users[0] = "admin"                                        │
+│   input.authorized_users[1] = "deploy"                                       │
+│   input.login = (sensitive)                                                  │
+│   input.sizes[0] = "g6-standard-2"                                           │
+│   input.sizes[1] = "g6-nanode-1"                                             │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ whole_marks   │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["a.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ this            │                 │
+│   input.label = "a.example"                                                  │
+│   input.password = (sensitive)                                               │
+│   input.user = "admin"                                                       │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ whole_marks   │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ this            │                 │
+│   input.label = "b.example"                                                  │
+│   input.password = (sensitive)                                               │
+│   input.user = "admin"                                                       │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ whole_marks   │ create  │                │ output.         │                 │
+│               │         │                │ server_configs  │                 │
+│   (sensitive)                                                                │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
 │ broken        │ FAILED  │                │                 │                 │
 └───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
 
 Summary: 1 failed (broken);
-         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
+         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)
