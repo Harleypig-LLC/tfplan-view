@@ -3,10 +3,12 @@
 ``module.hosts["a"].module.disk[0].linode_instance_disk.this`` is the path
 ``hosts`` → ``a`` → ``disk`` → element 0. ``module.`` keywords go, a
 ``for_each`` key is an object key, bare, and a ``count`` index is an array
-element, drawn ``-``. The trailing ``type.name`` goes too when it is the
-only changed resource in its module instance; otherwise it stays, by name,
-qualified by type only where two in the instance share a name. A root
-resource keeps ``type.name``, and outputs sit under an ``outputs`` node.
+element, drawn ``-``, or ``- <label>`` where the instance, like any list
+element, has a string ``label`` of its own. The trailing ``type.name``
+goes too when it is the only changed resource in its module instance;
+otherwise it stays, by name, qualified by type only where two in the
+instance share a name. A root resource keeps ``type.name``, and outputs
+sit under an ``outputs`` node.
 
 The compact view stops at the top-level module call, its key if it has
 one, and one level more, rolling everything deeper into that node. The
@@ -152,15 +154,70 @@ def instance_key_text(key: str) -> str:
     marker, a mask, or nothing at all; a masked key is always bare, as its
     own marker.
     """
-    text = str(key)
-
     if isinstance(key, Masked):
-        return text
+        return str(key)
 
-    if text in ("", ELEMENT) or text.startswith("<masked"):
+    return quoted(key) if key == "" else _bare_text(key)
+
+
+def _bare_text(text: str) -> str:
+    """Plan text bare, or quoted where bare it would pass for the element
+    marker or a mask."""
+    if text == ELEMENT or text.startswith("<masked"):
         return quoted(text)
 
     return printable(text)
+
+
+LABEL = "label"
+
+
+def label_text(value: Any) -> str | None:
+    """How an element names itself: its top-level string ``label``.
+
+    None where there is none to show: ``value`` is not an object, or its
+    label is missing, empty or not a string. A masked label is its marker.
+    """
+    if not isinstance(value, dict):
+        return None
+
+    label = value.get(LABEL)
+
+    if isinstance(label, Masked):
+        return str(label)
+
+    if not isinstance(label, str) or not label:
+        return None
+
+    return _bare_text(label)
+
+
+def element_text(label: str | None) -> str:
+    return ELEMENT if label is None else f"{ELEMENT} {label}"
+
+
+def _without_label(value: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in value.items() if k != LABEL}
+
+
+def _changed_label(
+    before: Any, after: Any, arrow: str, unchanged: bool
+) -> tuple[str, bool] | None:
+    """An element's label across an update and whether it changed, or None
+    where either side has none, which leaves its ``label`` line to say what
+    happened.
+
+    ``unchanged`` says the model found a label masked on both sides equal.
+    """
+    old, new = label_text(before), label_text(after)
+
+    if old is None or new is None:
+        return None
+
+    if before[LABEL] == after[LABEL] or unchanged:
+        return new, False
+
+    return old + arrow + new, True
 
 
 def _step_order(step: _Step) -> tuple[int, Any]:
@@ -271,6 +328,14 @@ def value_nodes(
     if isinstance(value, Masked):
         return _line(key, str(value))
 
+    label = label_text(value) if key is None else None
+
+    if label is not None:
+        # The element names itself, so its own label line is not repeated.
+        children = _map_nodes(_without_label(value), unknown, show_unknown)
+
+        return Node(label=element_text(label), children=children)
+
     if isinstance(value, dict) or (value is None and isinstance(unknown, dict)):
         children = _map_nodes(value or {}, unknown, show_unknown)
 
@@ -321,10 +386,13 @@ def _list_nodes(value: list[Any], unknown: Any, show_unknown: bool) -> list[Node
     return out
 
 
-def planned_nodes(after: Any, after_unknown: Any) -> list[Node]:
-    """A create's planned values, one node per attribute shown."""
+def planned_nodes(after: Any, after_unknown: Any, named: bool = False) -> list[Node]:
+    """A create's planned values, one node per attribute shown; ``named``
+    leaves out the ``label`` its node already shows."""
     if isinstance(after, dict):
-        return _map_nodes(after, after_unknown, show_unknown=False)
+        values = _without_label(after) if named else after
+
+        return _map_nodes(values, after_unknown, show_unknown=False)
 
     node = value_nodes(None, after, after_unknown)
 
@@ -413,21 +481,31 @@ class _Diff:
         path: tuple[str | int, ...],
     ) -> list[Node]:
         unknowns = unknown if isinstance(unknown, dict) else {}
+        label, relabelled = None, False
+
+        if key is None:
+            masked_equal = self.aligned and (*path, LABEL) in self.unchanged
+            named = _changed_label(before, after, self.arrow, masked_equal)
+
+            if named is not None:
+                label, relabelled = named
+
         children: list[Node] = []
 
         for k in sorted(before.keys() | after.keys() | unknowns.keys()):
+            if label is not None and k == LABEL:
+                continue
+
             children += self.nodes(
                 key_text(k), before.get(k), after.get(k), unknowns.get(k), (*path, k)
             )
 
-        if not children:
+        if not children and not relabelled:
             return []
 
-        return [
-            Node(
-                ELEMENT if key is None else key, note=self._tag(path), children=children
-            )
-        ]
+        text = element_text(label) if key is None else key
+
+        return [Node(text, note=self._tag(path), children=children)]
 
     def _list(
         self,
@@ -479,10 +557,11 @@ class _Diff:
                 changed = self._map(None, item, new, u(j), (*path, j))
                 self.aligned = aligned
 
-                if changed:
+                if changed and pairing != LABEL:
                     first = _line(key_text(pairing), value_text(name), ("changed",))
                     changed[0].children.insert(0, first)
-                    children += changed
+
+                children += changed
 
             for name, (j, new) in news.items():
                 if name not in olds and j not in moved:
@@ -588,12 +667,14 @@ def difference_nodes(
     forced: Iterable[tuple[str | int, ...]] = (),
     arrow: str = ARROW,
     unchanged: Iterable[tuple[str | int, ...]] = (),
+    named: bool = False,
 ) -> list[Node]:
     """An update's or replace's differences, one node per attribute.
 
     A value masked on both sides shows its old marker going to its new
     one, unless its path is in ``unchanged``: the model compared the two
-    real values and found them equal.
+    real values and found them equal. ``named`` leaves out the ``label``
+    the node above already shows.
     """
     diff = _Diff(forced, arrow, unchanged)
 
@@ -604,6 +685,9 @@ def difference_nodes(
     out: list[Node] = []
 
     for k in sorted(before.keys() | after.keys() | unknowns.keys()):
+        if named and k == LABEL:
+            continue
+
         out += diff.nodes(
             key_text(k), before.get(k), after.get(k), unknowns.get(k), (k,)
         )
@@ -613,18 +697,41 @@ def difference_nodes(
     return out
 
 
-def _detail(item: Change | OutputChange, arrow: str) -> list[Node]:
+def _detail(item: Change | OutputChange, arrow: str, named: bool = False) -> list[Node]:
     if item.action in (Action.UPDATE, Action.REPLACE):
         forced = item.replace_paths if isinstance(item, Change) else ()
 
         return difference_nodes(
-            item.before, item.after, item.after_unknown, forced, arrow, item.unchanged
+            item.before,
+            item.after,
+            item.after_unknown,
+            forced,
+            arrow,
+            item.unchanged,
+            named,
         )
 
     if item.action in (Action.DELETE, Action.FORGET):
         return []
 
-    return planned_nodes(item.after, item.after_unknown)
+    return planned_nodes(item.after, item.after_unknown, named)
+
+
+def _instance_label(item: Change, arrow: str) -> str | None:
+    """The label a ``count`` instance names itself by, as for a list
+    element: across an update where both sides have one, else the side
+    the change shows."""
+    if item.action in (Action.UPDATE, Action.REPLACE):
+        named = _changed_label(
+            item.before, item.after, arrow, (LABEL,) in item.unchanged
+        )
+
+        return None if named is None else named[0]
+
+    if item.action in (Action.DELETE, Action.FORGET):
+        return label_text(item.before)
+
+    return label_text(item.after)
 
 
 # --- the tree --------------------------------------------------------------
@@ -634,6 +741,8 @@ def _detail(item: Change | OutputChange, arrow: str) -> list[Node]:
 class _Trie:
     items: list[Change | OutputChange] = field(default_factory=list)
     below: dict[_Step, _Trie] = field(default_factory=dict)
+    # A change sits here at a count index, not rolled up from below.
+    own_index: bool = False
 
     def at(self, path: Sequence[_Step]) -> _Trie:
         node = self
@@ -686,12 +795,15 @@ def object_tree(
     root = _Trie()
 
     for change in changes:
-        path = resource_path(change, crowded, names)
+        full = resource_path(change, crowded, names)
+        path = full if detailed else full[: compact_depth(change)]
+        here = root.at(path)
+        here.items.append(change)
 
-        if not detailed:
-            path = path[: compact_depth(change)]
-
-        root.at(path).items.append(change)
+        # The node is the resource itself when its path ends at an index,
+        # its own or, where its own step is gone, its module instance's.
+        if path == full and full[-1][0] == "index":
+            here.own_index = True
 
     for output in outputs:
         root.at((("outputs", OUTPUTS), ("name", output.name))).items.append(output)
@@ -708,6 +820,15 @@ def _children(trie: _Trie, view: _View) -> list[Node]:
 
 def _node(label: str, trie: _Trie, view: _View) -> Node:
     below = _children(trie, view)
+    named = False
+
+    if trie.own_index and len(trie.items) == 1:
+        [item] = trie.items
+
+        if isinstance(item, Change):
+            text = _instance_label(item, view.arrow)
+            named = text is not None
+            label = element_text(text)
 
     if not view.detailed:
         # Everything below the compact depth was put at it, so a node's own
@@ -722,7 +843,7 @@ def _node(label: str, trie: _Trie, view: _View) -> Node:
     if len(trie.items) == 1:
         [item] = trie.items
 
-        return _item_node(label, item, view, below)
+        return _item_node(label, item, view, below, named)
 
     # Two changes at one path (a deposed object beside the current one):
     # each is a node of its own, named by its tag.
@@ -732,10 +853,14 @@ def _node(label: str, trie: _Trie, view: _View) -> Node:
 
 
 def _item_node(
-    label: str, item: Change | OutputChange, view: _View, below: list[Node]
+    label: str,
+    item: Change | OutputChange,
+    view: _View,
+    below: list[Node],
+    named: bool = False,
 ) -> Node:
     tag = change_tag(item, view.with_action)
-    detail = _detail(item, view.arrow)
+    detail = _detail(item, view.arrow, named)
 
     # An output whose value is one line shows it on its own line.
     if (

@@ -356,10 +356,20 @@ m  +5 ~1 -1
   ├── terraform_data.replaced_cbd  (replace, new one first)
   ```
 
+- **An element named by its `label`.** A list element, or a `count`
+  instance, whose own top level has a non-empty string `label` is drawn
+  `- <label>`, as `- ssh`, and its `label` line is left out. The `-`
+  stays, so it still reads as an element. A changed label is
+  `- http → https`, a masked one `- <masked new data>` (or
+  `<masked old data>` on a removed element), and a label that is exactly
+  `-` or starts `<masked` is quoted, as a key is. An element with no
+  label, an empty one or one that is not a string stays `-`. Only `label`
+  names an element; `name` and `id` do not.
 - List elements are paired across the change by `label`, then `name`,
   then `id`, the first that every element carries with a different value
   each. A paired element that changes shows that key and its differences,
-  as one changed element: `label = "ssh"  (changed)`. An element left
+  as one changed element: `name = "b.example"  (changed)`, or, paired by
+  `label`, on its node as `- ssh`. An element left
   unpaired on each side at the same index, as when its own key changes, is
   one element, as Terraform pairs a list by index:
   `name = "b.example" → "b.renamed"`. Lists whose elements have none of

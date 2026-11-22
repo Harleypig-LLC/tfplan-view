@@ -331,15 +331,13 @@ def test_list_elements_pair_by_label():
     assert lines == [
         "└── x_thing.this  (update)",
         "    └── rules",
-        "        ├── -",
-        '        │   ├── label = "ssh"  (changed)',
+        "        ├── - ssh",
         "        │   └── ipv4",
         '        │       ├── "0.0.0.0/0"  (removed)',
         '        │       └── "10.0.0.1/32"  (added)',
-        "        └── -  (added)",
+        "        └── - https  (added)",
         "            ├── ipv4",
         '            │   └── "0.0.0.0/0"',
-        '            ├── label = "https"',
         '            └── ports = "443"',
     ]
 
@@ -372,6 +370,191 @@ def test_elements_with_no_pairing_key_are_whole():
     ]
 
 
+# --- an element named by its label (#39) -----------------------------------
+
+
+def _rules(*labels):
+    return {"inbound": [{"label": lb, "protocol": "TCP"} for lb in labels]}
+
+
+def test_list_elements_show_their_label():
+    # Red if an element's label is not put on its node, or its own
+    # `label = ...` line is kept as well.
+    lines = tree(change(after=_rules("ssh", "http", "https", "icmp")), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        "    └── inbound",
+        "        ├── - ssh",
+        '        │   └── protocol = "TCP"',
+        "        ├── - http",
+        '        │   └── protocol = "TCP"',
+        "        ├── - https",
+        '        │   └── protocol = "TCP"',
+        "        └── - icmp",
+        '            └── protocol = "TCP"',
+    ]
+
+
+def test_an_element_with_only_a_label_is_still_shown():
+    # Red if dropping the label line leaves an empty element that is cut.
+    assert tree(change(after={"l": [{"label": "ssh"}]}), detailed=True) == [
+        "└── x_thing.this  (create)",
+        "    └── l",
+        "        └── - ssh",
+    ]
+
+
+@pytest.mark.parametrize("detailed", [False, True], ids=["compact", "detailed"])
+def test_a_count_instance_shows_its_label(detailed):
+    # Red if a count index is drawn `-` when its resource has a label, or
+    # its label line repeats under it.
+    lines = tree(
+        change(
+            module=(("hosts", None),),
+            index=0,
+            after={"label": "harleydev-com-boot", "size": 10},
+        ),
+        detailed=detailed,
+    )
+
+    head = ["└── hosts", "    └── - harleydev-com-boot  (create)"]
+
+    assert lines == ([*head, "        └── size = 10"] if detailed else head)
+
+
+def test_a_count_module_instance_holding_one_resource_shows_its_label():
+    # module.boot_disk[0].x_thing.this: the resource's own step is gone,
+    # so the instance's element is the resource. Red if only a resource's
+    # own count index is labelled, as the real servers plan showed.
+    lines = tree(
+        change(module=(("boot_disk", 0),), after={"label": "a-boot", "size": 1}),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── boot_disk",
+        "    └── - a-boot  (create)",
+        "        └── size = 1",
+    ]
+
+
+def test_a_deleted_count_instance_shows_its_old_label():
+    lines = tree(
+        change(action=Action.DELETE, index=0, before={"label": "old-boot"}),
+        detailed=True,
+    )
+
+    assert lines == ["└── x_thing.this", "    └── - old-boot  (delete)"]
+
+
+def test_a_changed_label_shows_old_to_new_on_the_element():
+    # Red if a relabelled element loses its node (nothing else changed), or
+    # keeps an inner `label` line.
+    before = {"inbound": [{"label": "http", "ports": "80"}]}
+    after = {"inbound": [{"label": "https", "ports": "80"}]}
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── inbound",
+        "        └── - http → https",
+    ]
+
+
+def test_a_changed_label_shows_old_to_new_on_a_count_instance():
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            index=0,
+            before={"label": "http", "size": 1},
+            after={"label": "https", "size": 2},
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this",
+        "    └── - http → https  (update)",
+        "        └── size = 1 → 2",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("element", "inner"),
+    [
+        ({"protocol": "TCP"}, []),
+        ({"label": "", "protocol": "TCP"}, []),
+        ({"label": 7, "protocol": "TCP"}, ["        │   ├── label = 7"]),
+        (
+            {"label": ["a"], "protocol": "TCP"},
+            ["        │   ├── label", '        │   │   └── "a"'],
+        ),
+    ],
+    ids=["missing", "empty", "number", "list"],
+)
+def test_an_element_without_a_string_label_stays_a_bare_marker(element, inner):
+    # Red if a missing, empty or non-string label names the element.
+    lines = tree(change(after={"l": [element, {"label": "ssh"}]}), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        "    └── l",
+        "        ├── -",
+        *inner,
+        '        │   └── protocol = "TCP"',
+        "        └── - ssh",
+    ]
+
+
+def test_a_masked_label_names_the_element_by_its_marker():
+    # Red if a masked label is quoted, dropped, or shows the wrong side.
+    before = {"l": [{"label": MASKED_OLD, "v": 1}]}
+    after = {"l": [{"label": MASKED, "v": 2}, {"label": "kept", "v": 3}]}
+
+    created = tree(change(after=after), detailed=True)
+    updated = tree(
+        change(action=Action.UPDATE, before=before, after={"l": []}), detailed=True
+    )
+
+    assert "        ├── - <masked new data>" in created
+    assert "        └── - <masked old data>  (removed)" in updated
+
+
+def test_a_label_masked_on_both_sides_and_equal_shows_no_arrow():
+    # Red if the model's equal-masks finding is ignored for the label.
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            index=0,
+            before={"label": MASKED_OLD, "size": 1},
+            after={"label": MASKED, "size": 2},
+        ).model_copy(update={"unchanged": (("label",),)}),
+        detailed=True,
+    )
+
+    assert lines[1] == "    └── - <masked new data>  (update)"
+
+
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [
+        ("-", '"-"'),
+        ("<masked new data>", '"<masked new data>"'),
+        ("<maskedx", '"<maskedx"'),
+        ("a\nb", "a\\nb"),
+    ],
+)
+def test_a_label_that_would_read_as_something_else_is_quoted(label, shown):
+    # Red if `-` reads as a second marker, a plan label as a mask, or a
+    # control character reaches the terminal.
+    lines = tree(change(after={"l": [{"label": label}]}), detailed=True)
+
+    assert lines[-1] == f"        └── - {shown}"
+
+
 def test_masked_pairing_values_do_not_pair():
     # Two masked labels compare equal, so pairing on them would merge rules.
     before = {"l": [{"label": MASKED_OLD, "v": 1}, {"label": MASKED_OLD, "v": 3}]}
@@ -381,7 +564,7 @@ def test_masked_pairing_values_do_not_pair():
     )
 
     assert "(changed)" not in "\n".join(lines)
-    assert "        ├── -  (removed)" in lines
+    assert "        ├── - <masked old data>  (removed)" in lines
 
 
 def test_a_value_masked_on_both_sides_shows_old_to_new():
