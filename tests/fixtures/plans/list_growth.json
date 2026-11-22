@@ -1,0 +1,332 @@
+{
+  "applyable": true,
+  "complete": true,
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.terraform.io/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.terraform.io/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      },
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "terraform_data.db_users",
+          "expressions": {
+            "input": {
+              "references": [
+                "var.users"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "db_users",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        },
+        {
+          "address": "terraform_data.zones",
+          "expressions": {
+            "input": {
+              "references": [
+                "each.key"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "zones",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ],
+      "variables": {
+        "users": {}
+      }
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "terraform_data.db_users",
+          "mode": "managed",
+          "name": "db_users",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": [
+              {
+                "password": true
+              },
+              {
+                "password": true
+              },
+              {
+                "password": true
+              }
+            ],
+            "output": []
+          },
+          "type": "terraform_data",
+          "values": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "input": [
+              {
+                "name": "harleydev.com",
+                "password": "SENSITIVE-CANARY-11"
+              },
+              {
+                "name": "harleypig.dev",
+                "password": "SENSITIVE-CANARY-12"
+              },
+              {
+                "name": "harleypig.llc",
+                "password": "SENSITIVE-CANARY-13"
+              }
+            ],
+            "store": null,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.zones[\"harleydev.com\"]",
+          "index": "harleydev.com",
+          "mode": "managed",
+          "name": "zones",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": {},
+            "output": {}
+          },
+          "type": "terraform_data",
+          "values": {
+            "input": {
+              "peer": "harleypig.dev",
+              "zone": "harleydev.com"
+            },
+            "store": null,
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.16.5",
+    "values": {
+      "root_module": {
+        "resources": [
+          {
+            "address": "terraform_data.db_users",
+            "mode": "managed",
+            "name": "db_users",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {
+              "input": [
+                {
+                  "password": true
+                },
+                {
+                  "password": true
+                }
+              ],
+              "output": [
+                {},
+                {}
+              ]
+            },
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "input": [
+                {
+                  "name": "harleydev.com",
+                  "password": "SENSITIVE-CANARY-11"
+                },
+                {
+                  "name": "harleypig.dev",
+                  "password": "SENSITIVE-CANARY-12"
+                }
+              ],
+              "output": [
+                {
+                  "name": "harleydev.com",
+                  "password": "SENSITIVE-CANARY-11"
+                },
+                {
+                  "name": "harleypig.dev",
+                  "password": "SENSITIVE-CANARY-12"
+                }
+              ],
+              "store": null,
+              "triggers_replace": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.db_users",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": [
+            {
+              "name": "harleydev.com",
+              "password": "SENSITIVE-CANARY-11"
+            },
+            {
+              "name": "harleypig.dev",
+              "password": "SENSITIVE-CANARY-12"
+            },
+            {
+              "name": "harleypig.llc",
+              "password": "SENSITIVE-CANARY-13"
+            }
+          ],
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": [
+            {
+              "password": true
+            },
+            {
+              "password": true
+            },
+            {
+              "password": true
+            }
+          ],
+          "output": []
+        },
+        "after_unknown": {
+          "input": [
+            {},
+            {},
+            {}
+          ],
+          "output": true
+        },
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": [
+            {
+              "name": "harleydev.com",
+              "password": "SENSITIVE-CANARY-11"
+            },
+            {
+              "name": "harleypig.dev",
+              "password": "SENSITIVE-CANARY-12"
+            }
+          ],
+          "output": [
+            {
+              "name": "harleydev.com",
+              "password": "SENSITIVE-CANARY-11"
+            },
+            {
+              "name": "harleypig.dev",
+              "password": "SENSITIVE-CANARY-12"
+            }
+          ],
+          "store": null,
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": [
+            {
+              "password": true
+            },
+            {
+              "password": true
+            }
+          ],
+          "output": [
+            {},
+            {}
+          ]
+        }
+      },
+      "mode": "managed",
+      "name": "db_users",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.zones[\"harleydev.com\"]",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "peer": "harleypig.dev",
+            "zone": "harleydev.com"
+          },
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "index": "harleydev.com",
+      "mode": "managed",
+      "name": "zones",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.16.5",
+  "timestamp": "2000-01-01T00:00:00Z",
+  "variables": {
+    "users": {
+      "value": [
+        {
+          "name": "harleydev.com",
+          "password": "SENSITIVE-CANARY-11"
+        },
+        {
+          "name": "harleypig.dev",
+          "password": "SENSITIVE-CANARY-12"
+        },
+        {
+          "name": "harleypig.llc",
+          "password": "SENSITIVE-CANARY-13"
+        }
+      ]
+    }
+  }
+}

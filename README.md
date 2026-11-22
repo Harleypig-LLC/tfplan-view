@@ -47,20 +47,24 @@ tfplan-view [--format tree|table] [--group config|action] [--detailed]
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
 coloured only on a terminal, never with `--no-color` or a non-empty
 `NO_COLOR`. `--ascii` draws the tree or the table with ASCII instead of
-box-drawing characters, and so does a stdout whose encoding cannot write
-them; any other character it cannot encode is written as a backslash
+box-drawing characters, and the tree's `→` and `×` as `->` and `x`; so
+does a stdout whose encoding cannot write the box-drawing characters. Any
+other character it cannot encode is written as a backslash
 escape, before the output is laid out, so the borders and wrapping
 count the escape. On a terminal, output wraps to its width, counted in
-the columns each character takes (two for CJK and most emoji): a tree's
-bracket list continues under the bracket, a table's cells continue on the
-lines below their row, and the summary line breaks after a `;`. Output
-that is not a terminal is never wrapped, like `ls`, so a `grep` never
+the columns each character takes (two for CJK and most emoji): a tree
+node's parenthesised part breaks at its commas and continues under its
+opening parenthesis, a table's cells continue on the
+lines below their row, and the summary line breaks after a `;`. A tree's
+names and values never wrap. Output that is not a terminal is never wrapped, like `ls`, so a `grep` never
 misses a wrapped address. `--no-wrap` turns wrapping off on a terminal
 too, and `--width N` wraps to `N` columns whether or not stdout is a
 terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
 
-`--interactive` opens the same tree in a terminal interface, with keys to
-switch grouping and detail; see [`docs/interactive.md`](docs/interactive.md).
+`--interactive` opens a tree in a terminal interface, with keys to switch
+grouping and detail; see [`docs/interactive.md`](docs/interactive.md). It
+still nests by module address with resources listed by name, the layout
+the printed tree had before the object-path tree below.
 It shows the tree only, so `--interactive --format table` is a usage
 error. Without the `tui` extra it exits 2 and names the command that
 installs it. The plans are read first, so unreadable input still exits 1.
@@ -199,12 +203,12 @@ between changes. Values are left out and masked exactly as in the tree
 │ CONFIG │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL        │
 ├────────┼────────┼────────────────┼──────────────────────────┼───────────────┤
 │ s      │ create │ terraform_data │ terraform_data.created   │               │
-│   input.nested.deeper[0] = (sensitive)                                      │
+│   input.nested.deeper[0] = <masked new data>                                │
 ├────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
 │ s      │ update │ terraform_data │ terraform_data.in_list   │ input, output │
 │   id = "00000000-0000-4000-8000-000000000001"                               │
 │   input[0].name = "first"                                                   │
-│   input[0].token = (sensitive)                                              │
+│   input[0].token = <masked new data>                                        │
 ```
 
 Values span the full width because they are the longest text in a plan
@@ -214,25 +218,29 @@ indented.
 
 ## What it shows
 
-Three plans from the test fixtures and a config that failed to plan
+The tree reads each resource address as a path into one object. Three
+plans from the test fixtures and a config that failed to plan
 (`tfplan-view --width 80 m=modules.json s=sensitive.json
 quiet=no_changes.json broken=!`):
 
 ```text
 m  +5 ~1 -1
-├── create
-│   └── hosts
-│       └── b.example  [boot_disk, firewall, instance]
-│           └── disks  [disk[0], disk[1]]
-├── update
-│   └── hosts
-│       └── a.example  [instance: input, output]
-└── delete  [worker[2]]
+├── hosts
+│   ├── "a.example"  (update)
+│   └── "b.example"
+│       ├── boot_disk  (create)
+│       ├── disks  (create ×2)
+│       ├── firewall  (create)
+│       └── instance  (create)
+└── terraform_data.worker  (delete)
 s  +1 ~3 -1 outputs=1
-├── create  [created]
-├── update  [in_list: input, output; in_map: input, output; top: input, output;
-│            output.secret_out]
-└── delete  [destroyed]
+├── terraform_data.created  (create)
+├── terraform_data.destroyed  (delete)
+├── terraform_data.in_list  (update)
+├── terraform_data.in_map  (update)
+├── terraform_data.top  (update)
+└── outputs
+    └── secret_out  (update)
 quiet  clean
 broken  FAILED: did not plan
 
@@ -241,42 +249,125 @@ Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1); 1 clean (quiet)
 
 Each config line carries its counts: `+` create, `~` update, `-/+`
 replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
-`outputs=`, leaving out zeros. Under it come its actions, then its module
-path: a module call's name, and a `for_each` or `count` key as a level of
-its own. A level's resources are in brackets by name and index, qualified
-by type only where two would share a name; an output is `output.<name>`.
-An update or replace names the attributes it changes, never their values.
-Flags follow the name in parentheses: `-/+` or `+/-` on every replace,
-`forgets old`, `importing`, `from <old address>` for a move, `deposed
-<id>`, and an `other` change's own actions. Entries are separated by `;`
-when any of them carries flags or attributes, else by `,`.
+`outputs=`, leaving out zeros. Under it is the object its addresses make:
+
+- **`module.` goes.**
+  `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
+  path `hosts` → `"b.example"` → `boot_disk`.
+- **A `for_each` key is an object key**, always quoted; a masked key is
+  bare (`<masked new data>#1`). **A `count` index is an array element**, drawn
+  `-`, as in YAML.
+- **A resource's `type.name` goes when it is the only changed resource in
+  its module instance**; its name only named the object it is in. Where
+  the instance holds more than one, each keeps its name, qualified by type
+  only where two share a name. A root resource keeps `type.name`.
+- **The action sits on the node**, in parentheses, with any flags after
+  it: `new one first` on a replace that creates before it destroys,
+  `forgets old`, `importing`, `from <old address>` for a move, `deposed
+  <id>`, and an `other` change's own actions. `no-op` and `read` changes
+  are left out.
+- **Outputs** sit last, under an `outputs` node, by name.
+
+The default view stops at the top-level module call, its key if it has
+one, and one level more; everything deeper rolls up into that line, its
+actions combined and counted, as in `disks  (create ×2)` or `disk  (create,
+replace ×2)`. Where a rolled-up action carries flags, the actions are
+separated by `;`. A root resource is one line.
 
 The summary line always names the failed configs, even as `0 failed`, so a
 failure never reads as "no changes".
 
 `--group action` puts the actions on top with each config under them,
-carrying that action's count. Failed and clean configs then appear only in
-the summary line.
+carrying that action's count, and the same object path under each config.
+A node there does not repeat the action, but keeps its flags and its
+count: `disks  (×2)`. Failed and clean configs appear only in the summary
+line.
 
-`--detailed` puts each resource on its own line, with its known planned
-values under it as `path = value`:
+`--detailed` hangs the values under each change. A create shows its
+planned values; an update or a replace shows only what changes
+(`tfplan-view --width 80 --detailed m=modules.json`, the first lines):
 
 ```text
-update  ~1
-└── m  ~1
-    └── hosts
-        └── a.example
-            └── instance: input, output
-                ├── id = "00000000-0000-4000-8000-000000000005"
-                ├── input.name = "a.example"
-                ├── input.tags[0] = "web"
-                └── input.tags[1] = "db"
+m  +5 ~1 -1
+├── hosts
+│   ├── "a.example"  (update)
+│   │   ├── input
+│   │   │   └── tags
+│   │   │       └── "db"  (added)
+│   │   └── output = (known after apply)  (was set)
+│   └── "b.example"
+│       ├── boot_disk  (create)
+│       │   └── input = "b.example-boot"
+│       ├── disks
+│       │   ├── -  (create)
+│       │   │   └── input
+│       │   │       ├── index = 0
+│       │   │       └── size = 10
+│       │   └── -  (create)
+│       │       └── input
+│       │           ├── index = 1
+│       │           └── size = 10
 ```
 
-It leaves out `null`, `""`, `[]`, `{}` and anything unknown until apply,
-at any depth. A masked value is shown bare, as `(sensitive)`, and a
-masked map key as `[(sensitive)#1]`; every string from the plan is quoted,
-so a plan that holds the text `(sensitive)` shows `"(sensitive)"`.
+- A map is a node per key, a scalar `key = value`. A list never shows an
+  index: an element that is a plain value shows the value, and one that is
+  an object or a list is a `-` node.
+- Left out, at any depth: `null`, `""`, `[]`, `{}`, and a container that
+  is empty once they are gone. On a create, a value unknown until apply is
+  left out too.
+- An update shows `old → new`, a value `(added)` or `(removed)`, and a
+  known value becoming `(known after apply)`; one that was a whole object
+  or list is `(known after apply)  (was set)`. A value no side knows yet is
+  left out.
+- A replace shows the same, and marks every attribute in the plan's
+  `replace_paths` `(forces replacement)`. It is `(replace)` when the old
+  object goes first and `(replace, new one first)` otherwise
+  (`--detailed e=every_action.json`):
+
+  ```text
+  ├── terraform_data.replaced  (replace)
+  │   ├── id = "00000000-0000-4000-8000-000000000005" → (known after apply)
+  │   ├── output = "kept" → (known after apply)
+  │   └── triggers_replace = "r1" → "r2"  (forces replacement)
+  ├── terraform_data.replaced_cbd  (replace, new one first)
+  ```
+
+- List elements are paired across the change by `label`, then `name`,
+  then `id`, the first that every element carries with a different value
+  each. A paired element that changes shows that key and its differences,
+  as one changed element: `label = "ssh"  (changed)`. An element left
+  unpaired on each side at the same index, as when its own key changes, is
+  one element, as Terraform pairs a list by index:
+  `name = "b.example" → "b.renamed"`. Lists whose elements have none of
+  those keys, or whose key is masked, show whole elements `(added)` and
+  `(removed)`.
+- A delete or a forget shows no values; a move, an import and an `other`
+  change show their planned values, as a create does.
+- A masked value is `<masked old data>` on the prior side and
+  `<masked new data>` on the planned side, bare, whatever its shape: a
+  whole masked object is one marker, and a create shows
+  `<masked new data>`. Every string from the plan is quoted, so a plan
+  that holds the text `<masked new data>` shows `"<masked new data>"`.
+- A value masked on both sides that changed is
+  `password = <masked old data> → <masked new data>`; one whose two real
+  values are equal is unchanged and left out, as any unchanged value is.
+  One that became empty is `<masked old data>  (removed)`, and one that
+  was empty `<masked new data>  (added)` (`--detailed
+  p=password_changes.json`, one list of three users, one password
+  rotated):
+
+  ```text
+      └── "one"  (update)
+          ├── input
+          │   └── -
+          │       ├── name = "a.example"  (changed)
+          │       └── password = <masked old data> → <masked new data>
+          └── output = (known after apply)  (was set)
+  ```
+
+- A value that is empty is left out even when it is marked sensitive: it
+  has nothing to hide, so it is never shown masked.
+
 Control, format and surrogate characters in any plan text are escaped
 (`\n`, `\x9b`, `\u202e`, `\U000e0041`), and a backslash is doubled, so
 a value or key cannot add a line or send the terminal an escape sequence.
@@ -326,25 +417,38 @@ and delete them once rendered. `tfplan-view` never writes plan data to disk.
 
 Every output is built from one change model, and secrets are masked while
 that model is built, so no output mode sees an unmasked value. A masked
-value is shown as the fixed string `(sensitive)`, never as its length or a
-hash; a masked map key is `(sensitive)#1`, `(sensitive)#2`, and so on.
+value is shown as a fixed string, `<masked old data>` in a prior value and
+`<masked new data>` in a planned one (and in an address, an output or
+anywhere else with no prior side), never as its length or a hash; a
+masked map key is `<masked new data>#1`, `<masked new data>#2`, and so
+on, or `<masked old data>#1` in a prior value.
 
-**No prior value is kept.** The model holds the names of the attributes that
-change and the planned (`after`) value, never the `before` value, and an
-output only its planned value. A secret that exists only in the prior
-state, such as a deleted resource's, a rotated password's old value, or an
-attribute whose mark the prior state lost, has nowhere to appear.
+**A prior value is kept for an update or a replace only**, so the tree can
+show what changes. A create, a delete, a move, an import and a forget keep
+no `before` value, so a deleted resource's prior state has nowhere to
+appear. **Each side is masked by its own marks, and nothing reconciles
+the two**: `before_sensitive` says what to mask in the prior value,
+`after_sensitive` what to mask in the planned one. What a side's marks
+mask is remembered on the same terms, so a rotated password's old value
+is masked wherever else the plan copies it. Where a path is masked on
+both sides, the two real values are compared while both are in hand, and
+only the answer, equal or not, is kept: it is what lets the tree leave an
+unchanged secret out.
 
-The planned value is masked by two rules, and either alone leaks on real
+Both values are masked by two rules, and either alone leaks on real
 plans:
 
-- **By mark.** Anything `after_sensitive` marks, at any depth; a list whose
-  marks are a different length from it; a value whose marks have a
+- **By mark.** Anything a side's own marks (`before_sensitive` or
+  `after_sensitive`) mark, at any depth; a list whose marks are a
+  different length from it; a value whose marks have a
   different shape and mark anything; and the whole value of an output that
   is marked or declared `sensitive`. Where a value is masked, what the plan
-  says is unknown under it is reduced to one true or false.
-- **By value.** Every value found under a mark (prior marks included), and
-  every value and default of a variable declared `sensitive`, is
+  says is unknown under it is reduced to one true or false. A marked value
+  that is empty (`null`, `""`, `[]`, `{}`, or a container holding only
+  those) is not masked and gets no `--explain-masking` entry: it is kept
+  empty, its keys dropped, and left out like any empty value.
+- **By value.** Every value found under a mark, each side under its own
+  marks, and every value and default of a variable declared `sensitive`, is
   remembered. Any string, map key or instance key that equals a
   remembered string is masked, and so is one containing a remembered
   string long enough to search for (below). A number is compared by
@@ -384,16 +488,16 @@ keys below the top level are schema attributes and which are map keys,
 so every deeper key takes the by-value rule.
 
 An **instance key** (`for_each` or `count`) is data, and takes the
-by-value rule. A masked key is `(sensitive)#1`, `(sensitive)#2`,
+by-value rule. A masked key is `<masked new data>#1`, `<masked new data>#2`,
 numbered by first appearance in the plan so that one key reads the same
 in every address, and the address reads
-`module.servers[(sensitive)#1].linode_instance.this`. A moved resource's
+`module.servers[<masked new data>#1].linode_instance.this`. A moved resource's
 previous address is parsed and its keys are masked the same way, with the
 same numbers, so it never shows a key the current address masks. One that
 does not parse is masked whole.
 
 A mask is always bare and a plan string always quoted, so a mask never
-reads as a plan value or key spelling `(sensitive)`.
+reads as a plan value or key spelling a marker.
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
 rest of the output:
@@ -414,7 +518,7 @@ and how many other places held it (a resource and path count once,
 before and after together). Addresses are always shown masked, including
 those of resources that do not change: their masked keys are listed too.
 It never shows the secret, its length or a hash of it; a map key on that
-path that would itself be masked is shown as `(sensitive)`.
+path that would itself be masked is shown as `<masked new data>`.
 
 What it cannot catch:
 
@@ -435,7 +539,10 @@ What it cannot catch:
   plan does not record module variable values, so only the marks the
   module propagates, and the variable's default, protect it;
 - a secret that the provider and the plan never mark and no sensitive
-  variable carries.
+  variable carries;
+- a secret held in an unmarked attribute's previous value: an update or
+  replace shows what an attribute was as well as what it becomes, so an
+  unmarked previous value shows exactly as an unmarked new one does.
 
 The flip side is that an ordinary value under a mark still masks every
 value and key equal to it, and every value and key containing it when it

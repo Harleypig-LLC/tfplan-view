@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tfplan_view.model import (
-    MASK,
+    MASK_NEW,
     MASKED,
     Action,
     Address,
@@ -332,7 +332,7 @@ def test_odd_keys_are_quoted_in_paths():
 
 
 def test_value_text_shows_a_mask_bare_and_everything_else_as_json():
-    assert value_text(MASKED) == "(sensitive)"
+    assert value_text(MASKED) == "<masked new data>"
     assert value_text("v") == '"v"'
     assert value_text("line\nbreak") == '"line\\nbreak"'
     assert value_text('say "hi" \\') == '"say \\"hi\\" \\\\"'
@@ -374,30 +374,30 @@ def test_value_text_escapes_what_json_leaves_raw():
 
 
 def test_a_real_sensitive_string_is_quoted_and_a_masked_one_bare():
-    assert value_text("(sensitive)") == '"(sensitive)"'
-    assert value_text(MASKED) == "(sensitive)"
+    assert value_text("<masked new data>") == '"<masked new data>"'
+    assert value_text(MASKED) == "<masked new data>"
 
     # Masking is unchanged: the marker still equals and dumps as its text.
-    assert MASKED == MASK
+    assert MASKED == MASK_NEW
     assert isinstance(MASKED, Masked)
 
 
 def test_known_values_keep_masked_values_and_keys_apart_from_real_ones():
     after = {
-        "real": "(sensitive)",
+        "real": "<masked new data>",
         "masked": MASKED,
         # Equal as strings, so one map cannot hold both; two maps can.
-        "m": {Masked(f"{MASK}#1"): "v"},
-        "n": {f"{MASK}#1": "w"},
+        "m": {Masked(f"{MASK_NEW}#1"): "v"},
+        "n": {f"{MASK_NEW}#1": "w"},
     }
 
     texts = [(path, value_text(value)) for path, value in known_values(after, {})]
 
     assert texts == [
-        ("m[(sensitive)#1]", '"v"'),
-        ("masked", "(sensitive)"),
-        ('n["(sensitive)#1"]', '"w"'),
-        ("real", '"(sensitive)"'),
+        ("m[<masked new data>#1]", '"v"'),
+        ("masked", "<masked new data>"),
+        ('n["<masked new data>#1"]', '"w"'),
+        ("real", '"<masked new data>"'),
     ]
 
 

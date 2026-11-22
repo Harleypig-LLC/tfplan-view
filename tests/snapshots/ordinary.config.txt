@@ -1,7 +1,10 @@
 ordinary  +3 outputs=2
-└── create  [copy, output.hosts, output.modules]
-    └── modules
-        ├── a.example  [data]
-        └── b.example  [data]
+├── modules
+│   ├── "a.example"  (create)
+│   └── "b.example"  (create)
+├── terraform_data.copy  (create)
+└── outputs
+    ├── hosts  (create)
+    └── modules  (create)
 
 Summary: 0 failed; 1 with changes (+3 outputs=2); 0 clean

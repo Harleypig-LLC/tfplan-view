@@ -1,32 +1,36 @@
 create  +5
 └── modules  +5
     └── hosts
-        └── b.example
+        └── "b.example"
             ├── boot_disk
             │   └── input = "b.example-boot"
+            ├── disks
+            │   ├── -
+            │   │   └── input
+            │   │       ├── index = 0
+            │   │       └── size = 10
+            │   └── -
+            │       └── input
+            │           ├── index = 1
+            │           └── size = 10
             ├── firewall
             │   └── input = "b.example-fw"
-            ├── instance
-            │   ├── input.name = "b.example"
-            │   └── input.tags[0] = "web"
-            └── disks
-                ├── disk[0]
-                │   ├── input.index = 0
-                │   └── input.size = 10
-                └── disk[1]
-                    ├── input.index = 1
-                    └── input.size = 10
+            └── instance
+                └── input
+                    ├── name = "b.example"
+                    └── tags
+                        └── "web"
 update  ~1
 └── modules  ~1
     └── hosts
-        └── a.example
-            └── instance: input, output
-                ├── id = "00000000-0000-4000-8000-000000000005"
-                ├── input.name = "a.example"
-                ├── input.tags[0] = "web"
-                └── input.tags[1] = "db"
+        └── "a.example"
+            ├── input
+            │   └── tags
+            │       └── "db"  (added)
+            └── output = (known after apply)  (was set)
 delete  -1
 └── modules  -1
-    └── worker[2]
+    └── terraform_data.worker
+        └── -
 
 Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean

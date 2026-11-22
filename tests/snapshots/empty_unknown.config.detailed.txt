@@ -1,21 +1,22 @@
 empty_unknown  +3 ~2 outputs=2
-├── create
-│   ├── created
-│   │   └── input.known = "visible"
-│   ├── empty_content
-│   │   ├── directory_permission = "0777"
-│   │   ├── file_permission = "0777"
-│   │   ├── filename = "./empty.txt"
-│   │   └── sensitive_content = (sensitive)
-│   ├── pending
-│   │   └── byte_length = 4
-│   ├── output.empty_out
-│   └── output.unknown_out
-└── update
-    ├── becomes_unknown: input, output
-    │   └── id = "00000000-0000-4000-8000-000000000001"
-    └── empties_updated: input, output
-        ├── id = "00000000-0000-4000-8000-000000000002"
-        └── input.known = "v2"
+├── local_file.empty_content  (create)
+│   ├── directory_permission = "0777"
+│   ├── file_permission = "0777"
+│   └── filename = "./empty.txt"
+├── random_id.pending  (create)
+│   └── byte_length = 4
+├── terraform_data.becomes_unknown  (update)
+│   ├── input = "known-before" → (known after apply)
+│   └── output = "known-before" → (known after apply)
+├── terraform_data.created  (create)
+│   └── input
+│       └── known = "visible"
+├── terraform_data.empties_updated  (update)
+│   ├── input
+│   │   └── known = "v1" → "v2"
+│   └── output = (known after apply)  (was set)
+└── outputs
+    ├── empty_out  (create)
+    └── unknown_out  (create)
 
 Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean

@@ -1,48 +1,82 @@
-create  +16 outputs=5
-├── empty_unknown  +3 outputs=2  [created, empty_content, pending,
-│                                 output.empty_out, output.unknown_out]
-├── every_action  +1  [created]
+create  +17 outputs=5
+├── empty_unknown  +3 outputs=2
+│   ├── local_file.empty_content
+│   ├── random_id.pending
+│   ├── terraform_data.created
+│   └── outputs
+│       ├── empty_out
+│       └── unknown_out
+├── every_action  +1
+│   └── terraform_data.created
+├── list_growth  +1
+│   └── terraform_data.zones
 ├── modules  +5
 │   └── hosts
-│       └── b.example  [boot_disk, firewall, instance]
-│           └── disks  [disk[0], disk[1]]
-├── ordinary  +3 outputs=2  [copy, output.hosts, output.modules]
-│   └── modules
-│       ├── a.example  [data]
-│       └── b.example  [data]
-├── sensitive  +1  [created]
-└── whole_marks  +3 outputs=1  [accounts, output.server_configs]
-    └── hosts
-        ├── a.example  [this]
-        └── b.example  [this]
-update  ~7 outputs=1
-├── empty_unknown  ~2  [becomes_unknown: input, output; empties_updated: input,
-│                       output]
-├── every_action  ~1  [updated: input, output]
+│       └── "b.example"
+│           ├── boot_disk
+│           ├── disks  (×2)
+│           ├── firewall
+│           └── instance
+├── ordinary  +3 outputs=2
+│   ├── modules
+│   │   ├── "a.example"
+│   │   └── "b.example"
+│   ├── terraform_data.copy
+│   └── outputs
+│       ├── hosts
+│       └── modules
+├── sensitive  +1
+│   └── terraform_data.created
+└── whole_marks  +3 outputs=1
+    ├── hosts
+    │   ├── "a.example"
+    │   └── "b.example"
+    ├── terraform_data.accounts
+    └── outputs
+        └── server_configs
+update  ~12 outputs=1
+├── empty_unknown  ~2
+│   ├── terraform_data.becomes_unknown
+│   └── terraform_data.empties_updated
+├── every_action  ~1
+│   └── terraform_data.updated
+├── list_growth  ~1
+│   └── terraform_data.db_users
 ├── modules  ~1
 │   └── hosts
-│       └── a.example  [instance: input, output]
-└── sensitive  ~3 outputs=1  [in_list: input, output; in_map: input, output;
-                              top: input, output; output.secret_out]
+│       └── "a.example"
+├── password_changes  ~4
+│   └── terraform_data.users  (×4)
+└── sensitive  ~3 outputs=1
+    ├── terraform_data.in_list
+    ├── terraform_data.in_map
+    ├── terraform_data.top
+    └── outputs
+        └── secret_out
 replace  -/+4
-├── every_action  -/+3  [replaced (-/+): id, output, triggers_replace;
-│                        replaced_cbd (+/-): id, output, triggers_replace;
-│                        replaced_file (-/+): content, content_base64sha256,
-│                        content_base64sha512, content_md5, content_sha1,
-│                        content_sha256, content_sha512, id]
-└── forget_import  -/+1  [imported_replaced (-/+, importing): b64_std, b64_url,
-                          dec, hex, id, keepers]
+├── every_action  -/+3
+│   ├── local_file.replaced_file
+│   ├── terraform_data.replaced
+│   └── terraform_data.replaced_cbd  (new one first)
+└── forget_import  -/+1
+    └── random_id.imported_replaced  (importing)
 delete  -3
-├── every_action  -1  [destroyed]
-├── modules  -1  [worker[2]]
-└── sensitive  -1  [destroyed]
+├── every_action  -1
+│   └── terraform_data.destroyed
+├── modules  -1
+│   └── terraform_data.worker
+└── sensitive  -1
+    └── terraform_data.destroyed
 move  move=1
-└── every_action  move=1  [renamed_new (from terraform_data.renamed_old)]
+└── every_action  move=1
+    └── terraform_data.renamed_new  (from terraform_data.renamed_old)
 import  import=1
-└── forget_import  import=1  [imported]
+└── forget_import  import=1
+    └── random_id.imported
 forget  forget=1
-└── forget_import  forget=1  [forgotten]
+└── forget_import  forget=1
+    └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

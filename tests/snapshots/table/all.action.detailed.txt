@@ -1,249 +1,311 @@
-┌───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┐
-│ CONFIG        │ ACTION  │ TYPE           │ ADDRESS         │ DETAIL          │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ empty_unknown │ create  │ local_file     │ local_file.     │                 │
-│               │         │                │ empty_content   │                 │
+┌─────────────────┬─────────┬────────────────┬────────────────┬────────────────┐
+│ CONFIG          │ ACTION  │ TYPE           │ ADDRESS        │ DETAIL         │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ empty_unknown   │ create  │ local_file     │ local_file.    │                │
+│                 │         │                │ empty_content  │                │
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./empty.txt"                                                   │
-│   sensitive_content = (sensitive)                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ empty_unknown │ create  │ random_id      │ random_id.      │                 │
-│               │         │                │ pending         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ empty_unknown   │ create  │ random_id      │ random_id.     │                │
+│                 │         │                │ pending        │                │
 │   byte_length = 4                                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ empty_unknown │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ created         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ empty_unknown   │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .created       │                │
 │   input.known = "visible"                                                    │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ empty_unknown │ create  │                │ output.         │                 │
-│               │         │                │ empty_out       │                 │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ empty_unknown │ create  │                │ output.         │                 │
-│               │         │                │ unknown_out     │                 │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ every_action  │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ created         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ empty_unknown   │ create  │                │ output.        │                │
+│                 │         │                │ empty_out      │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ empty_unknown   │ create  │                │ output.        │                │
+│                 │         │                │ unknown_out    │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ every_action    │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .created       │                │
 │   input = "new"                                                              │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ boot_disk       │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ list_growth     │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .              │                │
+│                 │         │                │ zones["harleyd │                │
+│                 │         │                │ ev.com"]       │                │
+│   input.peer = "harleypig.dev"                                               │
+│   input.zone = "harleydev.com"                                               │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .boot_disk     │                │
 │   input = "b.example-boot"                                                   │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ firewall        │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .firewall      │                │
 │   input = "b.example-fw"                                                     │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ instance        │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .instance      │                │
 │   input.name = "b.example"                                                   │
 │   input.tags[0] = "web"                                                      │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].module.     │                 │
-│               │         │                │ disks.          │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ disk[0]         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].module.   │                │
+│                 │         │                │ disks.         │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .disk[0]       │                │
 │   input.index = 0                                                            │
 │   input.size = 10                                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].module.     │                 │
-│               │         │                │ disks.          │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ disk[1]         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].module.   │                │
+│                 │         │                │ disks.         │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .disk[1]       │                │
 │   input.index = 1                                                            │
 │   input.size = 10                                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ ordinary      │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ copy            │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ ordinary        │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .copy          │                │
 │   input.plain = "terraform_data-modules-example"                             │
-│   input.url = (sensitive)                                                    │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ ordinary      │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ modules["a.exam │                 │
-│               │         │                │ ple"].          │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ data            │                 │
+│   input.url = <masked new data>                                              │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ ordinary        │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ modules["a.exa │                │
+│                 │         │                │ mple"].        │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .data          │                │
 │   input.host = "a.example"                                                   │
-│   input.settings = (sensitive)                                               │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ ordinary      │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ modules["b.exam │                 │
-│               │         │                │ ple"].          │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ data            │                 │
+│   input.settings = <masked new data>                                         │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ ordinary        │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ modules["b.exa │                │
+│                 │         │                │ mple"].        │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .data          │                │
 │   input.host = "b.example"                                                   │
-│   input.settings = (sensitive)                                               │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ ordinary      │ create  │                │ output.hosts    │                 │
+│   input.settings = <masked new data>                                         │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ ordinary        │ create  │                │ output.hosts   │                │
 │   ["a.example"] = "a.example"                                                │
 │   ["b.example"] = "b.example"                                                │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ ordinary      │ create  │                │ output.modules  │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ ordinary        │ create  │                │ output.modules │                │
 │   [0] = "a.example"                                                          │
 │   [1] = "b.example"                                                          │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ sensitive     │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ created         │                 │
-│   input.nested.deeper[0] = (sensitive)                                       │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ accounts        │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ sensitive       │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .created       │                │
+│   input.nested.deeper[0] = <masked new data>                                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ whole_marks     │ create  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .accounts      │                │
 │   input.authorized_users[0] = "admin"                                        │
 │   input.authorized_users[1] = "deploy"                                       │
-│   input.login = (sensitive)                                                  │
+│   input.login = <masked new data>                                            │
 │   input.sizes[0] = "g6-standard-2"                                           │
 │   input.sizes[1] = "g6-nanode-1"                                             │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ whole_marks   │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["a.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ this            │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ whole_marks     │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["a.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .this          │                │
 │   input.label = "a.example"                                                  │
-│   input.password = (sensitive)                                               │
+│   input.password = <masked new data>                                         │
 │   input.user = "admin"                                                       │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ whole_marks   │ create  │ terraform_data │ module.         │                 │
-│               │         │                │ hosts["b.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ this            │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ whole_marks     │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ hosts["b.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .this          │                │
 │   input.label = "b.example"                                                  │
-│   input.password = (sensitive)                                               │
+│   input.password = <masked new data>                                         │
 │   input.user = "admin"                                                       │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ whole_marks   │ create  │                │ output.         │                 │
-│               │         │                │ server_configs  │                 │
-│   (sensitive)                                                                │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ becomes_unknown │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ whole_marks     │ create  │                │ output.        │                │
+│                 │         │                │ server_configs │                │
+│   <masked new data>                                                          │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ empty_unknown   │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .              │                │
+│                 │         │                │ becomes_unknow │                │
+│                 │         │                │ n              │                │
 │   id = "00000000-0000-4000-8000-000000000001"                                │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ empties_updated │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ empty_unknown   │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .              │                │
+│                 │         │                │ empties_update │                │
+│                 │         │                │ d              │                │
 │   id = "00000000-0000-4000-8000-000000000002"                                │
 │   input.known = "v2"                                                         │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ every_action  │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ updated         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ every_action    │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .updated       │                │
 │   id = "00000000-0000-4000-8000-000000000003"                                │
 │   input = "v2"                                                               │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ modules       │ update  │ terraform_data │ module.         │ input, output   │
-│               │         │                │ hosts["a.exampl │                 │
-│               │         │                │ e"].            │                 │
-│               │         │                │ terraform_data. │                 │
-│               │         │                │ instance        │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ list_growth     │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .db_users      │                │
+│   id = "00000000-0000-4000-8000-000000000001"                                │
+│   input[0].name = "harleydev.com"                                            │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "harleypig.dev"                                            │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "harleypig.llc"                                            │
+│   input[2].password = <masked new data>                                      │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ modules         │ update  │ terraform_data │ module.        │ input, output  │
+│                 │         │                │ hosts["a.examp │                │
+│                 │         │                │ le"].          │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .instance      │                │
 │   id = "00000000-0000-4000-8000-000000000005"                                │
 │   input.name = "a.example"                                                   │
 │   input.tags[0] = "web"                                                      │
 │   input.tags[1] = "db"                                                       │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ in_list         │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
+│ s               │         │                │ .users["all"]  │                │
+│   id = "00000000-0000-4000-8000-000000000001"                                │
+│   input[0].name = "a.example"                                                │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "b.example"                                                │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "c.example"                                                │
+│   input[2].password = <masked new data>                                      │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
+│ s               │         │                │ .              │                │
+│                 │         │                │ users["multipl │                │
+│                 │         │                │ e"]            │                │
+│   id = "00000000-0000-4000-8000-000000000002"                                │
+│   input[0].name = "a.example"                                                │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "b.example"                                                │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "c.example"                                                │
+│   input[2].password = <masked new data>                                      │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
+│ s               │         │                │ .users["none"] │                │
+│   id = "00000000-0000-4000-8000-000000000003"                                │
+│   input[0].name = "a.example"                                                │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "b.renamed"                                                │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "c.example"                                                │
+│   input[2].password = <masked new data>                                      │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
+│ s               │         │                │ .users["one"]  │                │
+│   id = "00000000-0000-4000-8000-000000000004"                                │
+│   input[0].name = "a.example"                                                │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "b.example"                                                │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "c.example"                                                │
+│   input[2].password = <masked new data>                                      │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ sensitive       │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .in_list       │                │
 │   id = "00000000-0000-4000-8000-000000000001"                                │
 │   input[0].name = "first"                                                    │
-│   input[0].token = (sensitive)                                               │
+│   input[0].token = <masked new data>                                         │
 │   input[1].name = "second"                                                   │
 │   input[1].token = "visible-list-value"                                      │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ in_map          │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ sensitive       │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .in_map        │                │
 │   id = "00000000-0000-4000-8000-000000000002"                                │
 │   input.plain = "visible-map-value"                                          │
-│   input.secret = (sensitive)                                                 │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
-│               │         │                │ top             │                 │
+│   input.secret = <masked new data>                                           │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ sensitive       │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .top           │                │
 │   id = "00000000-0000-4000-8000-000000000003"                                │
-│   input = (sensitive)                                                        │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ sensitive     │ update  │                │ output.         │                 │
-│               │         │                │ secret_out      │                 │
-│   (sensitive)                                                                │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ every_action  │ replace │ local_file     │ local_file.     │ (-/+) content,  │
-│               │         │                │ replaced_file   │ content_base64s │
-│               │         │                │                 │ ha256,          │
-│               │         │                │                 │ content_base64s │
-│               │         │                │                 │ ha512,          │
-│               │         │                │                 │ content_md5,    │
-│               │         │                │                 │ content_sha1,   │
-│               │         │                │                 │ content_sha256, │
-│               │         │                │                 │ content_sha512, │
-│               │         │                │                 │ id              │
+│   input = <masked new data>                                                  │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ sensitive       │ update  │                │ output.        │                │
+│                 │         │                │ secret_out     │                │
+│   <masked new data>                                                          │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ every_action    │ replace │ local_file     │ local_file.    │ (-/+) content, │
+│                 │         │                │ replaced_file  │ content_base64 │
+│                 │         │                │                │ sha256,        │
+│                 │         │                │                │ content_base64 │
+│                 │         │                │                │ sha512,        │
+│                 │         │                │                │ content_md5,   │
+│                 │         │                │                │ content_sha1,  │
+│                 │         │                │                │ content_sha256 │
+│                 │         │                │                │ ,              │
+│                 │         │                │                │ content_sha512 │
+│                 │         │                │                │ , id           │
 │   content = "second\n"                                                       │
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./replaced.txt"                                                │
-│   sensitive_content = (sensitive)                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ every_action  │ replace │ terraform_data │ terraform_data. │ (-/+) id,       │
-│               │         │                │ replaced        │ output,         │
-│               │         │                │                 │ triggers_replac │
-│               │         │                │                 │ e               │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ every_action    │ replace │ terraform_data │ terraform_data │ (-/+) id,      │
+│                 │         │                │ .replaced      │ output,        │
+│                 │         │                │                │ triggers_repla │
+│                 │         │                │                │ ce             │
 │   input = "kept"                                                             │
 │   triggers_replace = "r2"                                                    │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ every_action  │ replace │ terraform_data │ terraform_data. │ (+/-) id,       │
-│               │         │                │ replaced_cbd    │ output,         │
-│               │         │                │                 │ triggers_replac │
-│               │         │                │                 │ e               │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ every_action    │ replace │ terraform_data │ terraform_data │ (+/-) id,      │
+│                 │         │                │ .replaced_cbd  │ output,        │
+│                 │         │                │                │ triggers_repla │
+│                 │         │                │                │ ce             │
 │   input = "kept"                                                             │
 │   triggers_replace = "r2"                                                    │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ forget_import │ replace │ random_id      │ random_id.      │ (-/+,           │
-│               │         │                │ imported_replac │ importing)      │
-│               │         │                │ ed              │ b64_std,        │
-│               │         │                │                 │ b64_url, dec,   │
-│               │         │                │                 │ hex, id,        │
-│               │         │                │                 │ keepers         │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ forget_import   │ replace │ random_id      │ random_id.     │ (-/+,          │
+│                 │         │                │ imported_repla │ importing)     │
+│                 │         │                │ ced            │ b64_std,       │
+│                 │         │                │                │ b64_url, dec,  │
+│                 │         │                │                │ hex, id,       │
+│                 │         │                │                │ keepers        │
 │   byte_length = 6                                                            │
 │   keepers.k = "v"                                                            │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ every_action  │ delete  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ destroyed       │                 │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ modules       │ delete  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ worker[2]       │                 │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ sensitive     │ delete  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ destroyed       │                 │
-├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
-│ every_action  │ move    │ terraform_data │ terraform_data. │ (from           │
-│               │         │                │ renamed_new     │ terraform_data. │
-│               │         │                │                 │ renamed_old)    │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ every_action    │ delete  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .destroyed     │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ modules         │ delete  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .worker[2]     │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ sensitive       │ delete  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .destroyed     │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ every_action    │ move    │ terraform_data │ terraform_data │ (from          │
+│                 │         │                │ .renamed_new   │ terraform_data │
+│                 │         │                │                │ .renamed_old)  │
 │   id = "00000000-0000-4000-8000-000000000001"                                │
 │   input = "moved"                                                            │
 │   output = "moved"                                                           │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ forget_import │ import  │ random_id      │ random_id.      │                 │
-│               │         │                │ imported        │                 │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ forget_import   │ import  │ random_id      │ random_id.     │                │
+│                 │         │                │ imported       │                │
 │   b64_std = "p+9hUg=="                                                       │
 │   b64_url = "p-9hUg"                                                         │
 │   byte_length = 4                                                            │
 │   dec = "2817483090"                                                         │
 │   hex = "a7ef6152"                                                           │
 │   id = "p-9hUg"                                                              │
-├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
-│ forget_import │ forget  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ forgotten       │                 │
-└───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ forget_import   │ forget  │ terraform_data │ terraform_data │                │
+│                 │         │                │ .forgotten     │                │
+└─────────────────┴─────────┴────────────────┴────────────────┴────────────────┘
 
 Summary: 1 failed (broken);
-         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

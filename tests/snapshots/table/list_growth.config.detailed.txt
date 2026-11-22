@@ -1,0 +1,20 @@
+┌─────────────┬────────┬────────────────┬────────────────────────┬─────────────┐
+│ CONFIG      │ ACTION │ TYPE           │ ADDRESS                │ DETAIL      │
+├─────────────┼────────┼────────────────┼────────────────────────┼─────────────┤
+│ list_growth │ create │ terraform_data │ terraform_data.        │             │
+│             │        │                │ zones["harleydev.com"] │             │
+│   input.peer = "harleypig.dev"                                               │
+│   input.zone = "harleydev.com"                                               │
+├─────────────┬────────┬────────────────┬────────────────────────┬─────────────┤
+│ list_growth │ update │ terraform_data │ terraform_data.        │ input,      │
+│             │        │                │ db_users               │ output      │
+│   id = "00000000-0000-4000-8000-000000000001"                                │
+│   input[0].name = "harleydev.com"                                            │
+│   input[0].password = <masked new data>                                      │
+│   input[1].name = "harleypig.dev"                                            │
+│   input[1].password = <masked new data>                                      │
+│   input[2].name = "harleypig.llc"                                            │
+│   input[2].password = <masked new data>                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+Summary: 0 failed; 1 with changes (+1 ~1); 0 clean

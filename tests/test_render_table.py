@@ -206,10 +206,10 @@ def test_no_canary_in_any_rendered_output(tool, group, detailed, color):
 
 
 def test_masks_are_bare_and_a_plan_string_spelling_one_is_quoted():
-    output = _detailed_after({"real": "(sensitive)", "masked": MASKED})
+    output = _detailed_after({"real": "<masked new data>", "masked": MASKED})
 
-    assert '  real = "(sensitive)"' in output
-    assert "  masked = (sensitive)" in output
+    assert '  real = "<masked new data>"' in output
+    assert "  masked = <masked new data>" in output
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -306,7 +306,8 @@ def test_ascii_glyphs():
     output = render(every_case("plans"), detailed=True, ascii=True)
 
     assert output.startswith("+-")
-    assert "| empty_unknown | create" in output
+    # The CONFIG column is as wide as the longest config name.
+    assert re.search(r"\| empty_unknown +\| create", output)
     assert not any(ord(char) > 127 for char in output)
 
 
