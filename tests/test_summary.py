@@ -19,10 +19,14 @@ from tfplan_view.summary import (
     Counts,
     address_tree,
     change_flags,
+    cut,
+    display_width,
+    encodable,
     group_configs,
     known_values,
     printable,
     summarize,
+    table_rows,
     value_text,
 )
 
@@ -430,3 +434,146 @@ def test_many_entries_clash_check_is_by_count():
 
     assert len(tree.entries) == 1000
     assert all("." in e.name for e in tree.entries)
+
+
+# --- flat rows, for the table ----------------------------------------------
+
+
+def _addressed(name, index=None, module=(), action=Action.CREATE, type_="t"):
+    item = change(name, action, type_=type_, module=module, index=index)
+    full = "".join(f"module.{m}" + (f"[{k!r}]" if k else "") + "." for m, k in module)
+    full += f"{type_}.{name}" + (f"[{index}]" if index is not None else "")
+
+    return item.model_copy(
+        update={"address": item.address.model_copy(update={"full": full})}
+    )
+
+
+def test_rows_sort_by_address_structure_not_text():
+    changes = (
+        _addressed("disk", 10),
+        _addressed("disk", 2),
+        _addressed("z", module=(("a", None),)),
+        _addressed("b", type_="u"),
+        _addressed("a", type_="u"),
+        _addressed("b"),
+    )
+
+    rows = table_rows([config("c", *changes)], "config")
+
+    # A root resource before any module's; type, then name, then index, and
+    # an index by number, so 2 before 10.
+    assert [row.address for row in rows] == [
+        "t.b",
+        "t.disk[2]",
+        "t.disk[10]",
+        "u.a",
+        "u.b",
+        "module.a.t.z",
+    ]
+
+
+def test_rows_by_config_keep_config_order_then_action_order():
+    first = config("zeta", _addressed("x", action=Action.DELETE), _addressed("y"))
+    second = config("alpha", _addressed("w", action=Action.UPDATE))
+
+    rows = table_rows([first, second], "config")
+
+    assert [(r.config, r.action) for r in rows] == [
+        ("zeta", Action.CREATE),
+        ("zeta", Action.DELETE),
+        ("alpha", Action.UPDATE),
+    ]
+
+
+def test_rows_by_action_put_action_first_then_config_order():
+    first = config("zeta", _addressed("x", action=Action.DELETE), _addressed("y"))
+    second = config("alpha", _addressed("w"))
+
+    rows = table_rows([first, second], "action")
+
+    assert [(r.action, r.config) for r in rows] == [
+        (Action.CREATE, "zeta"),
+        (Action.CREATE, "alpha"),
+        (Action.DELETE, "zeta"),
+    ]
+
+
+def test_failed_and_clean_configs_are_rows_only_by_config():
+    configs = [config("broken", failed=True), config("quiet"), config("c", change())]
+
+    by_config = table_rows(configs, "config")
+    by_action = table_rows(configs, "action")
+
+    assert [(r.config, r.status) for r in by_config] == [
+        ("broken", "failed"),
+        ("quiet", "clean"),
+        ("c", None),
+    ]
+    assert [r.config for r in by_action] == ["c"]
+
+
+def test_rows_carry_flags_changed_attributes_and_outputs():
+    replaced = change("r", Action.REPLACE, changed=("id",), create_before_destroy=True)
+    output = OutputChange(
+        config="c",
+        name="o",
+        action=Action.REPLACE,
+        actions=("delete", "create"),
+        after="x",
+        after_unknown=False,
+        sensitive=False,
+    )
+
+    rows = table_rows([config("c", replaced, outputs=(output,))], "config")
+
+    assert (rows[0].flags, rows[0].changed) == (("+/-",), ("id",))
+    assert (rows[1].type, rows[1].address) == ("", "output.o")
+
+
+def test_row_text_is_printable():
+    hostile = change("n\nforged", type_="t\x9b", changed=("a\u202e",))
+    rows = table_rows([config("c\n", hostile)], "config")
+
+    for text in (rows[0].config, rows[0].type, rows[0].address, *rows[0].changed):
+        assert not any(unicodedata.category(c) in {"Cc", "Cf"} for c in text)
+
+
+# --- terminal columns and encodings ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "width"),
+    [
+        ("ab", 2),
+        ("日本", 4),
+        ("ｱ", 1),
+        ("\uff21", 2),
+        ("e\u0301", 1),
+        ("🙂", 2),
+        ("", 0),
+    ],
+    ids=["ascii", "cjk", "half-width", "full-width", "combining", "emoji", "empty"],
+)
+def test_display_width_counts_terminal_columns(text, width):
+    assert display_width(text) == width
+
+
+def test_cut_splits_by_columns_and_always_makes_progress():
+    assert cut("日本語x", 3) == ("日", "本語x")
+    assert cut("日本語x", 4) == ("日本", "語x")
+    assert cut("日", 1) == ("日", "")
+    assert cut("abc", 5) == ("abc", "")
+
+
+@pytest.mark.parametrize(
+    ("encoding", "expected"),
+    [
+        ("ascii", "\\xe9\\u65e5\\u672c"),
+        ("cp1252", "é\\u65e5\\u672c"),
+        ("utf-8", "é日本"),
+        (None, "é日本"),
+    ],
+)
+def test_encodable_escapes_only_what_the_encoding_cannot_write(encoding, expected):
+    assert encodable("é日本", encoding) == expected

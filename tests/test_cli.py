@@ -242,17 +242,180 @@ def test_ascii_reaches_the_renderer(capsys):
     assert "|-- create" in out
 
 
-@pytest.mark.parametrize(
-    ("argv", "issue"),
-    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
-    ids=["table", "interactive"],
-)
-def test_unbuilt_outputs_exit_2_and_print_nothing(capsys, argv, issue):
-    status, out, err = run(capsys, *argv, f"m={FIXTURE_PLANS}/modules.json")
+# --- the interactive interface (#8) ---------------------------------------
+
+
+def test_interactive_opens_the_interface_with_the_plans(capsys, monkeypatch):
+    calls = []
+
+    def fake(configs, *, group, detailed):
+        calls.append(([c.name for c in configs], group, detailed))
+        return 0
+
+    monkeypatch.setattr("tfplan_view.tui.run_interactive", fake)
+
+    status, out, _ = run(
+        capsys,
+        "--interactive",
+        "--group",
+        "action",
+        "--detailed",
+        f"m={FIXTURE_PLANS}/modules.json",
+    )
+
+    assert status == EXIT_OK
+    assert out == ""
+    assert calls == [(["m"], "action", True)]
+
+
+def test_interactive_returns_the_interfaces_status(capsys, monkeypatch):
+    monkeypatch.setattr("tfplan_view.tui.run_interactive", lambda *a, **k: 3)
+
+    status, _, _ = run(capsys, "--interactive", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert status == 3
+
+
+def test_interactive_without_the_extra_exits_2_with_the_install_hint(
+    capsys, monkeypatch
+):
+    from tfplan_view.tui import INSTALL_HINT, TextualMissing
+
+    def missing(*args, **kwargs):
+        raise TextualMissing
+
+    monkeypatch.setattr("tfplan_view.tui.run_interactive", missing)
+
+    status, out, err = run(capsys, "--interactive", f"m={FIXTURE_PLANS}/modules.json")
 
     assert status == EXIT_USAGE
     assert out == ""
-    assert f"not implemented yet ({issue})" in err
+    assert err.startswith("tfplan-view: ")
+    assert INSTALL_HINT in err
+
+
+def test_interactive_reads_the_plans_first_so_bad_input_exits_1(
+    capsys, monkeypatch, tmp_path
+):
+    def never(*args, **kwargs):
+        raise AssertionError("opened with unreadable input")
+
+    monkeypatch.setattr("tfplan_view.tui.run_interactive", never)
+
+    status, _, err = run(capsys, "--interactive", f"x={tmp_path}/missing.json")
+
+    assert status == EXIT_INPUT
+    assert "missing.json" in err
+
+
+def test_interactive_with_format_table_is_a_usage_error(capsys, tmp_path):
+    # Refused before any plan is read: the file does not exist.
+    status, out, err = run(
+        capsys, "--interactive", "--format", "table", f"x={tmp_path}/missing.json"
+    )
+
+    assert status == EXIT_USAGE
+    assert out == ""
+    assert "cannot be combined with --format table" in err
+    assert "missing.json" not in err
+
+
+def test_help_says_interactive_is_not_for_the_table(capsys):
+    _, out, _ = run(capsys, "--help")
+
+    assert "not with --format table" in " ".join(out.split())
+
+
+def test_format_table_renders_the_table(capsys):
+    status, out, _ = run(
+        capsys,
+        "--format",
+        "table",
+        "--group",
+        "action",
+        f"m={FIXTURE_PLANS}/modules.json",
+    )
+
+    assert status == EXIT_OK
+    assert out.startswith("┌")
+    assert "│ m      │ delete │ terraform_data │ terraform_data.worker[2]" in out
+    assert out.endswith("Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean\n")
+
+
+def test_detailed_reaches_the_table(capsys):
+    _, out, _ = run(
+        capsys, "--format", "table", "--detailed", f"m={FIXTURE_PLANS}/modules.json"
+    )
+
+    assert '│   input.name = "b.example"' in out
+
+
+# --- wrapping --------------------------------------------------------------
+
+DISK0 = 'module.hosts["b.example"].module.disks.terraform_data.disk[0]'
+TWO_PLANS = (f"e={FIXTURE_PLANS}/every_action.json", f"m={FIXTURE_PLANS}/modules.json")
+
+
+@pytest.mark.parametrize("format_", ["tree", "table"])
+def test_nothing_wraps_when_stdout_is_not_a_terminal(capsys, format_):
+    _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
+    lines = out.splitlines()
+
+    assert max(len(line) for line in lines) > 80
+    assert any(line.startswith("Summary: ") and "0 clean" in line for line in lines)
+
+    if format_ == "table":
+        assert any(DISK0 in line for line in lines)
+
+    else:
+        assert any(line.endswith("content_sha512, id]") for line in lines)
+
+
+@pytest.mark.parametrize("format_", ["tree", "table"])
+def test_width_wraps_every_line_including_the_summary(capsys, format_):
+    _, out, _ = run(capsys, "--format", format_, "--width", "60", *TWO_PLANS)
+
+    assert max(len(line) for line in out.splitlines()) <= 60
+    assert not any(DISK0 in line for line in out.splitlines())
+
+
+@pytest.mark.parametrize("format_", ["tree", "table"])
+def test_a_terminal_wraps_to_its_width(capsys, monkeypatch, format_):
+    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: 60)
+
+    _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
+
+    assert max(len(line) for line in out.splitlines()) <= 60
+
+
+@pytest.mark.parametrize("format_", ["tree", "table"])
+def test_no_wrap_keeps_every_row_on_one_line_even_on_a_terminal(
+    capsys, monkeypatch, format_
+):
+    monkeypatch.setattr("tfplan_view.cli.output_width", lambda: 60)
+
+    _, out, _ = run(capsys, "--format", format_, "--no-wrap", *TWO_PLANS)
+
+    lines = out.splitlines()
+    assert max(len(line) for line in lines) > 80
+
+    if format_ == "table":
+        assert any(DISK0 in line for line in lines)
+
+    else:
+        assert any(line.endswith("content_sha512, id]") for line in lines)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--width", "0"], ["--width", "wide"], ["--width", "60", "--no-wrap"]],
+    ids=["zero", "not-a-number", "with-no-wrap"],
+)
+def test_a_bad_width_is_a_usage_error(capsys, argv):
+    status, out, _ = run(capsys, *argv, f"m={FIXTURE_PLANS}/modules.json")
+
+    assert status == EXIT_USAGE
+    assert out == ""
 
 
 def test_no_colour_when_stdout_is_not_a_terminal(capsys, monkeypatch):
@@ -312,25 +475,6 @@ def test_python_dash_m_runs_the_cli():
     assert "usage: tfplan-view" in result.stdout
 
 
-# --- unbuilt outputs are refused before any plan is read -------------------
-
-
-@pytest.mark.parametrize(
-    ("argv", "issue"),
-    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
-    ids=["table", "interactive"],
-)
-def test_unbuilt_outputs_are_refused_before_reading_sources(
-    capsys, tmp_path, argv, issue
-):
-    status, out, err = run(capsys, *argv, f"x={tmp_path}/missing.json", "nodir")
-
-    assert status == EXIT_USAGE
-    assert out == ""
-    assert f"not implemented yet ({issue})" in err
-    assert "missing.json" not in err
-
-
 # --- streams that cannot encode the glyphs --------------------------------
 
 
@@ -353,6 +497,65 @@ def test_a_stream_that_cannot_encode_box_glyphs_gets_ascii(monkeypatch, encoding
     assert status == EXIT_OK
     assert "|-- create" in output
     assert "├" not in output
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_a_stream_that_cannot_encode_box_glyphs_gets_an_ascii_table(
+    monkeypatch, encoding
+):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main(["--format", "table", f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    assert status == EXIT_OK
+    assert output.startswith("+-")
+    assert "| m " in output
+    assert "│" not in output
+
+
+def test_a_utf8_stream_keeps_the_box_table(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch, "utf-8")
+
+    main(["--format", "table", f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    assert buffer.getvalue().decode("utf-8").startswith("┌─")
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_the_table_is_padded_after_unencodable_text_is_escaped(monkeypatch, encoding):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main(["--format", "table", f"é日本={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    table = output.split("\n\n")[0].splitlines()
+
+    assert status == EXIT_OK
+    assert "\\u65e5\\u672c" in output
+    assert ("é" in output) == (encoding == "cp1252")
+    # Every border line and row the same width: the padding counted the
+    # escapes the stream needed.
+    assert len({len(line) for line in table}) == 1
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_the_tree_wraps_after_unencodable_text_is_escaped(monkeypatch, encoding):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main(["--width", "40", f"é日本={FIXTURE_PLANS}/sensitive.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    assert status == EXIT_OK
+    assert output.startswith("é\\u65e5" if encoding == "cp1252" else "\\xe9")
+
+    for line in output.splitlines():
+        if len(line) > 40:
+            assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", "))
 
 
 def test_plan_text_the_stream_cannot_encode_is_escaped_not_raised(monkeypatch):
@@ -402,11 +605,11 @@ def test_a_reader_that_stops_early_gets_no_traceback(tmp_path):
 # --- width -----------------------------------------------------------------
 
 
-def test_width_is_the_default_when_stdout_is_not_a_terminal(monkeypatch):
+def test_no_width_when_stdout_is_not_a_terminal(monkeypatch):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
     monkeypatch.setenv("COLUMNS", "200")
 
-    assert output_width() == 80
+    assert output_width() is None
 
 
 def test_width_follows_the_terminal(monkeypatch):

@@ -1,9 +1,5 @@
 # The interactive interface
 
-This interface is available once `--interactive` is wired into the
-command line (#8); until then, `--interactive` exits 2 saying it is not
-implemented yet.
-
 `tfplan-view --interactive` opens the same tree the text output prints, in
 a terminal window you can move around in: switch the grouping and the
 detail without re-running, and fold away the parts you have read.

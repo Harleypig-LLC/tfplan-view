@@ -35,4 +35,6 @@ import  import=1
 forget  forget=1
 └── forget_import  forget=1  [forgotten]
 
-Summary: 1 failed (broken); 5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3); 1 clean (no_changes)
+Summary: 1 failed (broken);
+         5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3);
+         1 clean (no_changes)

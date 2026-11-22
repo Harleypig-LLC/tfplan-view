@@ -21,14 +21,16 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from tfplan_view.model import Action, ConfigPlan
+from tfplan_view.model import ConfigPlan
+from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
+from tfplan_view.style import visible_width as _visible
 from tfplan_view.summary import (
     Bucket,
-    Counts,
     Entry,
     Group,
     GroupBy,
     PathNode,
+    encodable,
     group_configs,
     known_values,
     printable,
@@ -48,46 +50,9 @@ DEFAULT_WIDTH = 80
 # Where a bracket may break: after the separator between entries, between
 # an entry's attributes, or after its name's colon.
 _BREAK = re.compile(r"(?<=[,;:] )")
-_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
-
-_RESET = "\x1b[0m"
-_BOLD = "1"
-_DIM = "2"
-_RED_BOLD = "1;31"
-
-_ACTION_COLOURS = {
-    Action.CREATE: "32",
-    Action.UPDATE: "33",
-    Action.REPLACE: "35",
-    Action.DELETE: "31",
-    Action.MOVE: "36",
-    Action.IMPORT: "36",
-    Action.FORGET: "34",
-    Action.OTHER: "37",
-}
 
 # A drawn node: its label, the bracket that follows it (or ""), its children.
 _Node = tuple[str, str, list["_Node"]]
-
-
-class _Style:
-    def __init__(self, color: bool) -> None:
-        self.color = color
-
-    def __call__(self, text: str, code: str | None) -> str:
-        if not self.color or not code or not text:
-            return text
-
-        return f"\x1b[{code}m{text}{_RESET}"
-
-    def action(self, action: Action) -> str:
-        return self(action.value, _ACTION_COLOURS[action])
-
-    def counts(self, counts: Counts) -> str:
-        return " ".join(
-            self(text, _ACTION_COLOURS[action] if action else None)
-            for action, text in counts.tokens()
-        )
 
 
 def render_tree(
@@ -97,28 +62,32 @@ def render_tree(
     detailed: bool,
     color: bool,
     ascii: bool = False,
-    width: int = DEFAULT_WIDTH,
+    width: int | None = DEFAULT_WIDTH,
+    encoding: str | None = None,
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
 
-    A bracket that would run past ``width`` columns wraps, its continuation
-    lines indented under the bracket. Nothing else wraps; an entry longer
-    than the room left stays whole.
+    A bracket that would run past ``width`` terminal columns wraps, its
+    continuation lines indented under the bracket, and so does the summary
+    line, after a ``;``. Nothing else wraps; an entry longer than the room
+    left stays whole. ``None`` wraps nothing. With ``encoding`` set, what
+    it cannot write is escaped (:func:`~tfplan_view.summary.encodable`)
+    before anything is measured.
     """
-    style = _Style(color)
+    style = Style(color)
     glyphs = ASCII_GLYPHS if ascii else UNICODE_GLYPHS
 
     lines: list[str] = []
 
     for top in group_configs(configs, group):
         label, _, children = _group_node(top, detailed, style)
-        lines.append(label)
-        _draw(children, "", glyphs, width, lines)
+        lines.append(encodable(label, encoding))
+        _draw(children, "", glyphs, width, encoding, lines)
 
     if lines:
         lines.append("")
 
-    lines.append(_summary_line(configs, style))
+    lines.append(style.summary(summarize(configs), width=width, encoding=encoding))
 
     return "\n".join(lines) + "\n"
 
@@ -127,33 +96,36 @@ def _draw(
     nodes: list[_Node],
     prefix: str,
     glyphs: tuple[str, ...],
-    width: int,
+    width: int | None,
+    encoding: str | None,
     out: list[str],
 ) -> None:
     branch, last_branch, cont, last_cont = glyphs
 
     for i, (label, bracket, children) in enumerate(nodes):
+        # Escape codes are ASCII, so escaping a styled label leaves its
+        # colour intact.
+        label, bracket = encodable(label, encoding), encodable(bracket, encoding)
         last = i == len(nodes) - 1
         below = prefix + (last_cont if last else cont)
         head = prefix + (last_branch if last else branch) + label
 
         if bracket:
             head += GAP
-            indent = below + " " * (_visible(head) - len(below) + 1)
+            indent = below + " " * (_visible(head) - _visible(below) + 1)
             out.extend(_wrap(head, bracket, indent, width))
 
         else:
             out.append(head)
 
-        _draw(children, below, glyphs, width, out)
+        _draw(children, below, glyphs, width, encoding, out)
 
 
-def _visible(text: str) -> int:
-    return len(_ESCAPE.sub("", text))
-
-
-def _wrap(head: str, bracket: str, indent: str, width: int) -> list[str]:
+def _wrap(head: str, bracket: str, indent: str, width: int | None) -> list[str]:
     """``head + bracket`` broken at separators to fit ``width``."""
+    if width is None:
+        return [(head + bracket).rstrip()]
+
     lines: list[str] = []
     line = head
 
@@ -173,15 +145,15 @@ def _join(*parts: str) -> str:
     return GAP.join(part for part in parts if part)
 
 
-def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
+def _group_node(top: Group, detailed: bool, style: Style) -> _Node:
     if top.kind == "config":
-        name = style(printable(top.label), _BOLD)
+        name = style(printable(top.label), BOLD)
 
         if top.failed:
-            return _join(name, style("FAILED: did not plan", _RED_BOLD)), "", []
+            return _join(name, style("FAILED: did not plan", RED_BOLD)), "", []
 
         if top.clean:
-            return _join(name, style("clean", _DIM)), "", []
+            return _join(name, style("clean", DIM)), "", []
 
         children = [
             _bucket_node(style.action(b.action), b, detailed, style)
@@ -193,7 +165,7 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
     action = top.buckets[0].action
     children = [
         _bucket_node(
-            _join(style(printable(b.config), _BOLD), style.counts(b.counts)),
+            _join(style(printable(b.config), BOLD), style.counts(b.counts)),
             b,
             detailed,
             style,
@@ -204,11 +176,11 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
     return _join(style.action(action), style.counts(top.counts)), "", children
 
 
-def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: _Style) -> _Node:
+def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: Style) -> _Node:
     return _path_node(label, bucket.tree(), detailed, style)
 
 
-def _path_node(label: str, node: PathNode, detailed: bool, style: _Style) -> _Node:
+def _path_node(label: str, node: PathNode, detailed: bool, style: Style) -> _Node:
     children = [
         _path_node(child.label, child, detailed, style) for child in node.children
     ]
@@ -241,13 +213,3 @@ def _entry_node(entry: Entry) -> _Node:
             for path, value in values
         ],
     )
-
-
-def _summary_line(configs: Sequence[ConfigPlan], style: _Style) -> str:
-    summary = summarize(configs)
-    failed, changed, clean = summary.parts()
-
-    if summary.failed:
-        failed = style(failed, _RED_BOLD)
-
-    return summary.line((failed, changed, clean))

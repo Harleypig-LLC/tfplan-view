@@ -1,0 +1,26 @@
+┌───────────────┬─────────┬────────────────┬───────────────────┬───────────────┐
+│ CONFIG        │ ACTION  │ TYPE           │ ADDRESS           │ DETAIL        │
+├───────────────┼─────────┼────────────────┼───────────────────┼───────────────┤
+│ forget_import │ replace │ random_id      │ random_id.        │ (-/+,         │
+│               │         │                │ imported_replaced │ importing)    │
+│               │         │                │                   │ b64_std,      │
+│               │         │                │                   │ b64_url, dec, │
+│               │         │                │                   │ hex, id,      │
+│               │         │                │                   │ keepers       │
+│   byte_length = 6                                                            │
+│   keepers.k = "v"                                                            │
+├───────────────┬─────────┬────────────────┬───────────────────┬───────────────┤
+│ forget_import │ import  │ random_id      │ random_id.        │               │
+│               │         │                │ imported          │               │
+│   b64_std = "p+9hUg=="                                                       │
+│   b64_url = "p-9hUg"                                                         │
+│   byte_length = 4                                                            │
+│   dec = "2817483090"                                                         │
+│   hex = "a7ef6152"                                                           │
+│   id = "p-9hUg"                                                              │
+├───────────────┬─────────┬────────────────┬───────────────────┬───────────────┤
+│ forget_import │ forget  │ terraform_data │ terraform_data.   │               │
+│               │         │                │ forgotten         │               │
+└───────────────┴─────────┴────────────────┴───────────────────┴───────────────┘
+
+Summary: 0 failed; 1 with changes (-/+1 import=1 forget=1); 0 clean

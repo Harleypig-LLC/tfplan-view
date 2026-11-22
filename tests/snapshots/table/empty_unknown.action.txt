@@ -1,0 +1,17 @@
+┌───────────────┬────────┬────────────────┬────────────────────┬───────────────┐
+│ CONFIG        │ ACTION │ TYPE           │ ADDRESS            │ DETAIL        │
+├───────────────┼────────┼────────────────┼────────────────────┼───────────────┤
+│ empty_unknown │ create │ local_file     │ local_file.        │               │
+│               │        │                │ empty_content      │               │
+│ empty_unknown │ create │ random_id      │ random_id.pending  │               │
+│ empty_unknown │ create │ terraform_data │ terraform_data.    │               │
+│               │        │                │ created            │               │
+│ empty_unknown │ create │                │ output.empty_out   │               │
+│ empty_unknown │ create │                │ output.unknown_out │               │
+│ empty_unknown │ update │ terraform_data │ terraform_data.    │ input, output │
+│               │        │                │ becomes_unknown    │               │
+│ empty_unknown │ update │ terraform_data │ terraform_data.    │ input, output │
+│               │        │                │ empties_updated    │               │
+└───────────────┴────────┴────────────────┴────────────────────┴───────────────┘
+
+Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean

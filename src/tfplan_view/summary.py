@@ -11,9 +11,13 @@ shown lives here and is layout-free:
   :class:`PathNode` objects, each holding labelled :class:`Entry` objects.
 * :class:`Counts` and :class:`Summary` give the per-config counts and the
   final line naming failed and clean configs.
+* :func:`table_rows` flattens the groups into one :class:`Row` per change,
+  sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
   pairs the detailed view shows, dropping empty and unknown values.
-* :func:`printable` makes plan-derived text safe to write to a terminal.
+* :func:`printable` makes plan-derived text safe to write to a terminal,
+  :func:`encodable` escapes what an output encoding cannot write, and
+  :func:`display_width` measures text in terminal columns.
 
 Everything here reads the masked model only, so nothing it returns can
 hold a secret the model did not already mask.
@@ -114,6 +118,56 @@ _SHORT_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 # Control, format (the bidi overrides, zero-width joiners) and surrogate.
 _ESCAPED_CATEGORIES = {"Cc", "Cf", "Cs"}
+
+
+def encodable(text: str, encoding: str | None) -> str:
+    """``text`` with every character ``encoding`` cannot write escaped.
+
+    The escapes are the ones the writer's ``backslashreplace`` would make
+    (``\\xe9``, ``\\u65e5``), made before layout so that widths count the
+    escaped text. None leaves ``text`` alone.
+    """
+    if encoding is None:
+        return text
+
+    return text.encode(encoding, "backslashreplace").decode(encoding)
+
+
+def _char_width(char: str) -> int:
+    if unicodedata.combining(char) or unicodedata.category(char) in ("Mn", "Me"):
+        return 0
+
+    if unicodedata.east_asian_width(char) in ("W", "F"):
+        return 2
+
+    return 1
+
+
+def display_width(text: str) -> int:
+    """The terminal columns ``text`` takes.
+
+    Wide and full-width characters (CJK, most emoji) take two, combining
+    marks none, and every other character one.
+    """
+    return sum(_char_width(char) for char in text)
+
+
+def cut(text: str, width: int) -> tuple[str, str]:
+    """``text`` split after the most characters that fit ``width`` columns.
+
+    The head always takes at least one character, so a caller cutting in a
+    loop always gets through ``text``; a wide character alone in a column
+    narrower than it is the one case the head overruns ``width``.
+    """
+    used = 0
+
+    for i, char in enumerate(text):
+        used += _char_width(char)
+
+        if used > width and i:
+            return text[:i], text[i:]
+
+    return text, ""
 
 
 def quoted(text: str) -> str:
@@ -512,6 +566,90 @@ def group_configs(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Group, ..
         for action in ACTION_ORDER
         if any(b.action == action for b in every)
     )
+
+
+# --- flat rows, for the table ----------------------------------------------
+
+
+def _address_key(change: Change) -> tuple[Any, ...]:
+    # By structure rather than by the address string, so ``disk[2]`` sorts
+    # before ``disk[10]`` and a root resource before any module's.
+    module = tuple((name, _sort_key(key)) for name, key in change.address.module)
+
+    return (
+        module,
+        change.address.mode,
+        change.address.type,
+        change.address.name,
+        _sort_key(change.address.index),
+        change.deposed or "",
+    )
+
+
+class Row(_Frozen):
+    """One line of a flat listing: a change, or a failed or clean config.
+
+    Every text field is already :func:`printable`. ``type`` is empty for an
+    output, and ``address`` is ``output.<name>``. A failed or clean config
+    has ``status`` set and no ``action``; it carries nothing else.
+    """
+
+    config: str
+    action: Action | None = None
+    status: Literal["failed", "clean"] | None = None
+    type: str = ""
+    address: str = ""
+    flags: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    item: Change | OutputChange | None = None
+
+
+def _bucket_rows(bucket: Bucket) -> Iterator[Row]:
+    config = printable(bucket.config)
+
+    for change in sorted(bucket.changes, key=_address_key):
+        yield Row(
+            config=config,
+            action=bucket.action,
+            type=printable(change.address.type),
+            address=printable(change.address.full),
+            flags=change_flags(change),
+            changed=tuple(printable(attr) for attr in change.changed),
+            item=change,
+        )
+
+    for output in sorted(bucket.outputs, key=lambda o: o.name):
+        yield Row(
+            config=config,
+            action=bucket.action,
+            address=printable(OUTPUT_PREFIX + output.name),
+            flags=change_flags(output),
+            item=output,
+        )
+
+
+def table_rows(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Row, ...]:
+    """Every change as a :class:`Row`, in :func:`group_configs` order.
+
+    Within one config and action, resources sort by address and outputs
+    follow by name. Under ``config`` grouping a failed or clean config is a
+    row of its own; under ``action`` grouping it is left to the summary.
+    """
+    rows: list[Row] = []
+
+    for group in group_configs(configs, by):
+        if group.failed or group.clean:
+            rows.append(
+                Row(
+                    config=printable(group.label),
+                    status="failed" if group.failed else "clean",
+                )
+            )
+
+        for bucket in group.buckets:
+            rows.extend(_bucket_rows(bucket))
+
+    return tuple(rows)
 
 
 # --- known values, for the detailed view -----------------------------------

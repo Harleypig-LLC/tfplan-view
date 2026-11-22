@@ -1,0 +1,32 @@
+┌───────────────┬────────┬────────────────┬────────────────────┬───────────────┐
+│ CONFIG        │ ACTION │ TYPE           │ ADDRESS            │ DETAIL        │
+├───────────────┼────────┼────────────────┼────────────────────┼───────────────┤
+│ empty_unknown │ create │ local_file     │ local_file.        │               │
+│               │        │                │ empty_content      │               │
+│   directory_permission = "0777"                                              │
+│   file_permission = "0777"                                                   │
+│   filename = "./empty.txt"                                                   │
+│   sensitive_content = (sensitive)                                            │
+├───────────────┬────────┬────────────────┬────────────────────┬───────────────┤
+│ empty_unknown │ create │ random_id      │ random_id.pending  │               │
+│   byte_length = 4                                                            │
+├───────────────┬────────┬────────────────┬────────────────────┬───────────────┤
+│ empty_unknown │ create │ terraform_data │ terraform_data.    │               │
+│               │        │                │ created            │               │
+│   input.known = "visible"                                                    │
+├───────────────┬────────┬────────────────┬────────────────────┬───────────────┤
+│ empty_unknown │ create │                │ output.empty_out   │               │
+├───────────────┼────────┼────────────────┼────────────────────┼───────────────┤
+│ empty_unknown │ create │                │ output.unknown_out │               │
+├───────────────┼────────┼────────────────┼────────────────────┼───────────────┤
+│ empty_unknown │ update │ terraform_data │ terraform_data.    │ input, output │
+│               │        │                │ becomes_unknown    │               │
+│   id = "00000000-0000-4000-8000-000000000001"                                │
+├───────────────┬────────┬────────────────┬────────────────────┬───────────────┤
+│ empty_unknown │ update │ terraform_data │ terraform_data.    │ input, output │
+│               │        │                │ empties_updated    │               │
+│   id = "00000000-0000-4000-8000-000000000002"                                │
+│   input.known = "v2"                                                         │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean
