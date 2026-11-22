@@ -260,7 +260,9 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
   path `hosts` → `b.example` → `boot_disk`.
 - **A `for_each` key is an object key**, shown bare, as `b.example`. It
   keeps its quotes only where bare it would read as something else: a key
-  that is exactly `-`, one starting `<masked`, and an empty one. A masked
+  that is exactly `-`, one starting `<masked`, one that is
+  `(known after apply)`, one with leading or trailing whitespace, and an
+  empty one. A masked
   key is bare (`<masked new data>#1`). **A `count` index is an array
   element**, drawn `-`, as in YAML. The table's `ADDRESS` column keeps
   Terraform's own syntax, `module.hosts["b.example"]`.
@@ -317,11 +319,11 @@ m  +5 ~1 -1
 │   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
-│   │   │       └── "db"  (added)
+│   │   │       └── db  (added)
 │   │   └── output = (known after apply)  (was set)
 │   └── b.example
 │       ├── boot_disk  (create)
-│       │   └── input = "b.example-boot"
+│       │   └── input = b.example-boot
 │       ├── disks
 │       │   ├── -  (create)
 │       │   │   └── input
@@ -333,9 +335,13 @@ m  +5 ~1 -1
 │       │           └── size = 10
 ```
 
-- A map is a node per key, a scalar `key = value`. A list never shows an
-  index: an element that is a plain value shows the value, and one that is
-  an object or a list is a `-` node.
+- A map is a node per key, a scalar `key = value`. A map key is bare, as
+  `a.example = a.example`, by the same rule as a `for_each` key: it keeps
+  its quotes only where it is exactly `-`, starts `<masked`, is
+  `(known after apply)`, has leading or trailing whitespace, or is empty,
+  and a masked map key is its marker. A list never shows an index: an
+  element that is a plain value shows the value, and one that is an object
+  or a list is a `-` node.
 - Left out, at any depth: `null`, `""`, `[]`, `{}`, and a container that
   is empty once they are gone. On a create, a value unknown until apply is
   left out too.
@@ -350,9 +356,9 @@ m  +5 ~1 -1
 
   ```text
   ├── terraform_data.replaced  (replace)
-  │   ├── id = "00000000-0000-4000-8000-000000000005" → (known after apply)
-  │   ├── output = "kept" → (known after apply)
-  │   └── triggers_replace = "r1" → "r2"  (forces replacement)
+  │   ├── id = 00000000-0000-4000-8000-000000000005 → (known after apply)
+  │   ├── output = kept → (known after apply)
+  │   └── triggers_replace = r1 → r2  (forces replacement)
   ├── terraform_data.replaced_cbd  (replace, new one first)
   ```
 
@@ -361,18 +367,18 @@ m  +5 ~1 -1
   `- <label>`, as `- ssh`, and its `label` line is left out. The `-`
   stays, so it still reads as an element. A changed label is
   `- http → https`, a masked one `- <masked new data>` (or
-  `<masked old data>` on a removed element), and a label that is exactly
-  `-` or starts `<masked` is quoted, as a key is. An element with no
+  `<masked old data>` on a removed element), and a label that would read
+  as the tree's own text is quoted, as a value is (below). An element with no
   label, an empty one or one that is not a string stays `-`. Only `label`
   names an element; `name` and `id` do not.
 - List elements are paired across the change by `label`, then `name`,
   then `id`, the first that every element carries with a different value
   each. A paired element that changes shows that key and its differences,
-  as one changed element: `name = "b.example"  (changed)`, or, paired by
+  as one changed element: `name = b.example  (changed)`, or, paired by
   `label`, on its node as `- ssh`. An element left
   unpaired on each side at the same index, as when its own key changes, is
   one element, as Terraform pairs a list by index:
-  `name = "b.example" → "b.renamed"`. Lists whose elements have none of
+  `name = b.example → b.renamed`. Lists whose elements have none of
   those keys, or whose key is masked, show whole elements `(added)` and
   `(removed)`.
 - A delete or a forget shows no values; a move, an import and an `other`
@@ -380,8 +386,16 @@ m  +5 ~1 -1
 - A masked value is `<masked old data>` on the prior side and
   `<masked new data>` on the planned side, bare, whatever its shape: a
   whole masked object is one marker, and a create shows
-  `<masked new data>`. Every string from the plan is quoted, so a plan
-  that holds the text `<masked new data>` shows `"<masked new data>"`.
+  `<masked new data>`.
+- **A string value is bare**, as `device_name = sda` or
+  `linode/ubuntu24.04 → linode/ubuntu26.04`, so the tree does not tell the
+  string `"300"` from the number `300`; the table does. A value keeps its
+  quotes only where bare it would read as the tree's own text: a value
+  that is exactly `-`, one starting `<masked`, one that is
+  `(known after apply)`, and one with leading or trailing whitespace. So
+  a plan that holds the text `<masked new data>` shows
+  `"<masked new data>"`. Keys follow the same rule, and an empty key is
+  quoted too.
 - A value masked on both sides that changed is
   `password = <masked old data> → <masked new data>`; one whose two real
   values are equal is unchanged and left out, as any unchanged value is.
@@ -394,7 +408,7 @@ m  +5 ~1 -1
       └── one  (update)
           ├── input
           │   └── -
-          │       ├── name = "a.example"  (changed)
+          │       ├── name = a.example  (changed)
           │       └── password = <masked old data> → <masked new data>
           └── output = (known after apply)  (was set)
   ```
@@ -531,7 +545,9 @@ same numbers, so it never shows a key the current address masks. One that
 does not parse is masked whole.
 
 A mask is always bare, and a plan value or key that spells a marker is
-always quoted, so a mask never reads as plan text.
+always quoted, so a mask never reads as plan text. The table quotes every
+plan string; the tree quotes one only where bare it would read as the
+tree's own text (*What it shows*).
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
 rest of the output:

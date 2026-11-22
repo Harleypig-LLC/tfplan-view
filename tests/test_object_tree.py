@@ -142,11 +142,23 @@ def test_a_for_each_key_is_bare(key):
 
 
 @pytest.mark.parametrize(
-    "key", ["-", "<masked new data>", "<masked old data>", "<masked", "<maskedx", ""]
+    "key",
+    [
+        "-",
+        "<masked new data>",
+        "<masked old data>",
+        "<masked",
+        "<maskedx",
+        "",
+        "(known after apply)",
+        " lead",
+        "trail ",
+    ],
 )
 def test_a_key_that_would_read_as_something_else_keeps_its_quotes(key):
-    # Red if `-` (the element marker), a plan key spelling a mask, or an
-    # empty key, which would leave no label, is drawn bare.
+    # Red if `-` (the element marker), a plan key spelling a mask or the
+    # unknown marker, one with edge whitespace, or an empty key, which
+    # would leave no label, is drawn bare.
     assert _key_line(key) == f'    └── "{key}"  (create)'
 
 
@@ -164,6 +176,122 @@ def test_a_bare_key_doubles_a_backslash():
     # Red if the backslash is not doubled, so a key spelling `\n` would
     # read as an escape this tool made.
     assert _key_line("a\\nb") == "    └── a\\\\nb  (create)"
+
+
+# --- values are bare too, under the same rule as keys (#40) ---------------
+
+
+def _value_line(value):
+    return tree(change(after={"v": value}), detailed=True)[1]
+
+
+@pytest.mark.parametrize(
+    "value", ["sda", "linode/ubuntu26.04", "0.0.0.0/0", "300", 'say "hi"', "a b"]
+)
+def test_a_string_value_is_bare(value):
+    # Red if a plan string is quoted, as the table writes it.
+    assert _value_line(value) == f"    └── v = {value}"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "-",
+        "<masked new data>",
+        "<masked",
+        "(known after apply)",
+        " lead",
+        "trail ",
+        "\tlead",
+        " ",
+    ],
+)
+def test_a_value_that_would_read_as_the_trees_own_text_keeps_its_quotes(value):
+    # Red if any one exception is dropped: bare, `-` reads as an element,
+    # `<masked…` as a mask, `(known after apply)` as an unknown, and
+    # edge whitespace does not show at all.
+    escaped = value.replace("\t", "\\t")
+
+    assert _value_line(value) == f'    └── v = "{escaped}"'
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [("a\nb", "a\\nb"), ("a\x1bb", "a\\x1bb"), ("a\u202eb", "a\\u202eb")],
+)
+def test_a_bare_value_still_escapes_control_and_format_characters(value, shown):
+    # Red if dropping the quotes also drops the escaping.
+    assert _value_line(value) == f"    └── v = {shown}"
+
+
+def test_a_bare_value_doubles_a_backslash():
+    # Red if the backslash is not doubled.
+    assert _value_line("a\\nb") == "    └── v = a\\\\nb"
+
+
+def test_both_sides_of_a_difference_are_bare():
+    # Red if either side of the arrow keeps its quotes.
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            before={"image": "linode/ubuntu24.04"},
+            after={"image": "linode/ubuntu26.04"},
+        ),
+        detailed=True,
+    )
+
+    assert lines[1] == "    └── image = linode/ubuntu24.04 → linode/ubuntu26.04"
+
+
+def test_a_difference_quotes_only_the_side_that_needs_it():
+    # Red if the exception is applied to the whole line, not per side.
+    lines = tree(
+        change(action=Action.UPDATE, before={"v": "-"}, after={"v": "x"}),
+        detailed=True,
+    )
+
+    assert lines[1] == '    └── v = "-" → x'
+
+
+# --- map keys inside values follow the same rule ---------------------------
+
+
+def _map_key_line(key):
+    return tree(change(after={"m": {key: 1}}), detailed=True)[2]
+
+
+@pytest.mark.parametrize("key", ["a.example", "a b", 'say "hi"', "-x", "300"])
+def test_a_map_key_is_bare(key):
+    # Red if a map key that is not an identifier is quoted, as before.
+    assert _map_key_line(key) == f"        └── {key} = 1"
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["-", "<masked new data>", "<masked", "(known after apply)", " lead", "trail ", ""],
+)
+def test_a_map_key_that_would_read_as_something_else_keeps_its_quotes(key):
+    # Red if any one exception is dropped, the empty key included: bare,
+    # it would leave the line starting ` = `.
+    assert _map_key_line(key) == f'        └── "{key}" = 1'
+
+
+def test_a_masked_map_key_is_its_marker():
+    # Red if a masked map key is quoted as plan text would be.
+    key = Masked("<masked new data>#1")
+
+    assert _map_key_line(key) == "        └── <masked new data>#1 = 1"
+
+
+def test_a_bare_map_key_holding_an_equals_sign_still_splits_the_diff():
+    # Red if a difference finds its value by splitting at the first ` = `:
+    # a bare key `a = b` would leave `b = 1` as the old value.
+    lines = tree(
+        change(action=Action.UPDATE, before={"a = b": 1}, after={"a = b": 2}),
+        detailed=True,
+    )
+
+    assert lines[1] == "    └── a = b = 1 → 2"
 
 
 def test_a_root_resource_keeps_type_and_name():
@@ -248,9 +376,9 @@ def test_a_create_leaves_out_empty_and_unknown_values():
 
     assert lines == [
         "└── x_thing.this  (create)",
-        '    ├── h = "kept"',
+        "    ├── h = kept",
         "    └── list",
-        '        ├── "x"',
+        "        ├── x",
         "        └── -",
         "            └── k = 1",
     ]
@@ -290,9 +418,9 @@ def test_an_update_shows_only_what_changed():
 
     assert lines == [
         "└── x_thing.this  (update)",
-        '    ├── gone = "x"  (removed)',
-        '    ├── id = "9" → (known after apply)',
-        '    ├── new = "y"  (added)',
+        "    ├── gone = x  (removed)",
+        "    ├── id = 9 → (known after apply)",
+        "    ├── new = y  (added)",
         "    └── size = 10 → 20",
     ]
 
@@ -333,12 +461,12 @@ def test_list_elements_pair_by_label():
         "    └── rules",
         "        ├── - ssh",
         "        │   └── ipv4",
-        '        │       ├── "0.0.0.0/0"  (removed)',
-        '        │       └── "10.0.0.1/32"  (added)',
+        "        │       ├── 0.0.0.0/0  (removed)",
+        "        │       └── 10.0.0.1/32  (added)",
         "        └── - https  (added)",
         "            ├── ipv4",
-        '            │   └── "0.0.0.0/0"',
-        '            └── ports = "443"',
+        "            │   └── 0.0.0.0/0",
+        "            └── ports = 443",
     ]
 
 
@@ -349,7 +477,7 @@ def test_list_elements_pair_by_name_then_id():
         change(action=Action.UPDATE, before=before, after=after), detailed=True
     )
 
-    assert '            ├── name = "a"  (changed)' in lines
+    assert "            ├── name = a  (changed)" in lines
 
 
 def test_elements_with_no_pairing_key_are_whole():
@@ -386,13 +514,13 @@ def test_list_elements_show_their_label():
         "└── x_thing.this  (create)",
         "    └── inbound",
         "        ├── - ssh",
-        '        │   └── protocol = "TCP"',
+        "        │   └── protocol = TCP",
         "        ├── - http",
-        '        │   └── protocol = "TCP"',
+        "        │   └── protocol = TCP",
         "        ├── - https",
-        '        │   └── protocol = "TCP"',
+        "        │   └── protocol = TCP",
         "        └── - icmp",
-        '            └── protocol = "TCP"',
+        "            └── protocol = TCP",
     ]
 
 
@@ -490,7 +618,7 @@ def test_a_changed_label_shows_old_to_new_on_a_count_instance():
         ({"label": 7, "protocol": "TCP"}, ["        │   ├── label = 7"]),
         (
             {"label": ["a"], "protocol": "TCP"},
-            ["        │   ├── label", '        │   │   └── "a"'],
+            ["        │   ├── label", "        │   │   └── a"],
         ),
     ],
     ids=["missing", "empty", "number", "list"],
@@ -504,7 +632,7 @@ def test_an_element_without_a_string_label_stays_a_bare_marker(element, inner):
         "    └── l",
         "        ├── -",
         *inner,
-        '        │   └── protocol = "TCP"',
+        "        │   └── protocol = TCP",
         "        └── - ssh",
     ]
 
@@ -536,6 +664,71 @@ def test_a_label_masked_on_both_sides_and_equal_shows_no_arrow():
     )
 
     assert lines[1] == "    └── - <masked new data>  (update)"
+
+
+# A list element's label masked on both sides goes through _Diff._map. A
+# masked label cannot pair, so these elements pair by name, and a changed
+# element carries its `name = …  (changed)` line.
+_RULES_PATH = ("rules", 0, "label")
+
+
+def _masked_rules(before, after, unchanged=(_RULES_PATH,)):
+    return tree(
+        change(
+            action=Action.UPDATE, before={"rules": before}, after={"rules": after}
+        ).model_copy(update={"unchanged": unchanged}),
+        detailed=True,
+    )
+
+
+def test_an_element_whose_equal_masked_label_is_all_it_has_changed_is_left_out():
+    # Red if the model's equal-masks finding is ignored for an element's
+    # label: `a` would read as relabelled and be drawn.
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD}, {"name": "b", "v": 1}],
+        [{"name": "a", "label": MASKED}, {"name": "b", "v": 2}],
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── -",
+        "            ├── name = b  (changed)",
+        "            └── v = 1 → 2",
+    ]
+
+
+def test_an_element_whose_equal_masked_label_kept_shows_only_what_changed():
+    # Red if the equal-masks finding is ignored (an arrow on the node), or
+    # a masked label stops naming the element (a bare `-`).
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD, "v": 1}],
+        [{"name": "a", "label": MASKED, "v": 2}],
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── - <masked new data>",
+        "            ├── name = a  (changed)",
+        "            └── v = 1 → 2",
+    ]
+
+
+def test_an_element_whose_masked_label_changed_shows_old_to_new():
+    # Red if every label masked on both sides is taken as equal.
+    lines = _masked_rules(
+        [{"name": "a", "label": MASKED_OLD}],
+        [{"name": "a", "label": MASKED}],
+        unchanged=(),
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── rules",
+        "        └── - <masked old data> → <masked new data>",
+        "            └── name = a  (changed)",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -603,7 +796,7 @@ def test_a_replace_marks_what_forces_it():
 
     assert lines == [
         "└── x_thing.this  (replace)",
-        '    ├── image = "old" → "new"  (forces replacement)',
+        "    ├── image = old → new  (forces replacement)",
         "    └── size = 1 → 2",
     ]
 
@@ -807,7 +1000,7 @@ def test_outputs_sit_last_under_an_outputs_node():
         "└── outputs",
         "    ├── cfg  (update)",
         "    │   └── a = 1 → 2",
-        '    ├── ip = "10.0.0.1"  (create)',
+        "    ├── ip = 10.0.0.1  (create)",
         "    └── pw = <masked old data> → <masked new data>  (update)",
     ]
 
@@ -939,7 +1132,7 @@ def test_a_growing_list_masks_only_its_marked_passwords(tool):
     # is masked and every name in it collected.
     text, config = _fixture("list_growth", tool)
 
-    assert 'name = "harleypig.llc"' in text
+    assert "name = harleypig.llc" in text
     assert "password = <masked new data>" in text
     assert "SENSITIVE-CANARY" not in text
 
@@ -959,8 +1152,8 @@ def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
     assert (
         "└── terraform_data.zones\n    └── harleydev.com  (create)\n"
         "        └── input\n"
-        '            ├── peer = "harleypig.dev"\n'
-        '            └── zone = "harleydev.com"\n'
+        "            ├── peer = harleypig.dev\n"
+        "            └── zone = harleydev.com\n"
     ) in text
 
 
@@ -995,6 +1188,66 @@ def test_a_renamed_element_pairs_by_index_and_shows_only_the_name():
     text, _ = _fixture("password_changes")
     block = text.split("── none  (update)\n", 1)[1].split("(update)", 1)[0]
 
-    assert 'name = "b.example" → "b.renamed"' in block
+    assert "name = b.example → b.renamed" in block
     assert "(added)" not in block
     assert "(removed)" not in block
+
+
+# --- labelled elements and a module count, as Terraform emits them (#41) --
+
+
+def _block(text, start, end="\n├── "):
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_names_list_elements_by_label(tool):
+    # Red if a real plan's labelled elements are not named, or a
+    # relabelled element is removed and added rather than paired by index.
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "── terraform_data.firewall  (update)\n")
+
+    assert "├── - http → https\n" in block
+    assert "└── - mariadb  (added)\n" in block
+    assert "ports = 3306" in block
+    assert "label =" not in block
+    assert "- ssh" not in block
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_masked_labels_show_only_what_changed(tool):
+    # Red if the model's equal-masks finding does not reach a list
+    # element's label (`a` would be drawn, `b` would carry an arrow), or if
+    # it always finds them equal (`c` would read unchanged).
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "── terraform_data.vault_rules  (update)\n", "\n\n")
+
+    assert block.splitlines()[:6] == [
+        "    ├── input",
+        "    │   ├── - <masked new data>",
+        "    │   │   ├── name = b  (changed)",
+        "    │   │   └── ports = 8201 → 8301",
+        "    │   └── - <masked old data> → <masked new data>",
+        "    │       └── name = c  (changed)",
+    ]
+
+
+@pytest.mark.parametrize("tool", ["plans", "plans-tofu"])
+def test_the_fixture_module_count_instance_is_the_resource(tool):
+    # Red if the lone resource in a module's count instance keeps a node of
+    # its own under the instance. terraform_data has no top-level
+    # `label`, so the instance stays `-`: no pinned provider has a
+    # resource with one (tests/fixtures/README.md, `labels`).
+    text, _ = _fixture("labels", tool)
+    block = _block(text, "├── boot_disk\n")
+
+    assert block.splitlines() == [
+        "│   ├── -  (update)",
+        "│   │   ├── input",
+        "│   │   │   └── size = 10 → 20",
+        "│   │   └── output = (known after apply)  (was set)",
+        "│   └── -  (create)",
+        "│       └── input",
+        "│           ├── label = boot-b",
+        "│           └── size = 20",
+    ]

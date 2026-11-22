@@ -23,7 +23,8 @@ every file under `plans/` and `plans-tofu/` is the output of
 `whole_marks` carries `SENSITIVE-CANARY-10`, `list_growth` carries
 `SENSITIVE-CANARY-11` to `-13`, and `password_changes` carries
 `SENSITIVE-CANARY-20-…` to `SENSITIVE-CANARY-22-…`, one per user and
-list, old and new. They
+list, old and new, and `labels` carries `SENSITIVE-CANARY-30` to `-33`.
+They
 are sentinels, not secrets, and they are in the plans in plain text
 because that is what real plan JSON does with a sensitive value. A test
 asserts that none of them appears in any output. Grep for
@@ -155,6 +156,31 @@ the names, the key and the zone values show.
 passwords sensitive. stage2 changes no password in `none` (a user is
 renamed instead, so its element has no pair by name), one in `one`, two in
 `multiple` and all three in `all`; only those show.
+
+**`labels`** — elements named by their `label` (#39, #41), as Terraform
+emits them:
+
+- `terraform_data.firewall` — an object list of rules, each with a
+  `label`. stage2 relabels `http` as `https`, which pairs by index, and
+  adds `mariadb`; `ssh` is unchanged.
+- `module.boot_disk` — a module called with `count`, holding one
+  `terraform_data.this` whose `input` has a `label`. stage2 changes `[0]`'s
+  size (update) and adds `[1]` (create). The lone resource's node is the
+  instance's.
+- `terraform_data.vault_rules` — a list whose labels are `sensitive`
+  (canaries 30 to 32 before, 30, 31 and 33 after), so the elements pair by
+  `name`. `a` is unchanged, `b` keeps its label and changes its ports,
+  and `c`'s label changes.
+
+**The module count instance cannot show a label here.** The tree names a
+`count` instance by a `label` at the top level of the resource's own
+attributes, and no resource of the pinned providers has one:
+`terraform_data` has `id`, `input`, `output` and `triggers_replace`, and
+no `random` or `local` resource has a `label` either (read with
+`providers schema -json`, 2026-11-22). The instance therefore stays `-`,
+with its label under `input`; a unit test on hand-built data covers the
+label itself. Covering it from a real plan needs a credential-free
+provider whose resource has a top-level `label`.
 
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.

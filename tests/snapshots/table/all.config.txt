@@ -57,6 +57,18 @@
 │                 │         │                │ imported       │                │
 │ forget_import   │ forget  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .forgotten     │                │
+│ labels          │ create  │ terraform_data │ module.        │                │
+│                 │         │                │ boot_disk[1].  │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .this          │                │
+│ labels          │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .firewall      │                │
+│ labels          │ update  │ terraform_data │ terraform_data │ input, output  │
+│                 │         │                │ .vault_rules   │                │
+│ labels          │ update  │ terraform_data │ module.        │ input, output  │
+│                 │         │                │ boot_disk[0].  │                │
+│                 │         │                │ terraform_data │                │
+│                 │         │                │ .this          │                │
 │ list_growth     │ create  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .              │                │
 │                 │         │                │ zones["harleyd │                │
@@ -152,5 +164,5 @@
 └─────────────────┴─────────┴────────────────┴────────────────┴────────────────┘
 
 Summary: 1 failed (broken);
-         9 with changes (+17 ~12 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

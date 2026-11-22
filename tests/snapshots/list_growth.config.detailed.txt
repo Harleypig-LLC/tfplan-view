@@ -2,13 +2,13 @@ list_growth  +1 ~1
 ├── terraform_data.db_users  (update)
 │   ├── input
 │   │   └── -  (added)
-│   │       ├── name = "harleypig.llc"
+│   │       ├── name = harleypig.llc
 │   │       └── password = <masked new data>
 │   └── output = (known after apply)  (was set)
 └── terraform_data.zones
     └── harleydev.com  (create)
         └── input
-            ├── peer = "harleypig.dev"
-            └── zone = "harleydev.com"
+            ├── peer = harleypig.dev
+            └── zone = harleydev.com
 
 Summary: 0 failed; 1 with changes (+1 ~1); 0 clean

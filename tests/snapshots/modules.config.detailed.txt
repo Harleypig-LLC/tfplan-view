@@ -3,11 +3,11 @@ modules  +5 ~1 -1
 │   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
-│   │   │       └── "db"  (added)
+│   │   │       └── db  (added)
 │   │   └── output = (known after apply)  (was set)
 │   └── b.example
 │       ├── boot_disk  (create)
-│       │   └── input = "b.example-boot"
+│       │   └── input = b.example-boot
 │       ├── disks
 │       │   ├── -  (create)
 │       │   │   └── input
@@ -18,12 +18,12 @@ modules  +5 ~1 -1
 │       │           ├── index = 1
 │       │           └── size = 10
 │       ├── firewall  (create)
-│       │   └── input = "b.example-fw"
+│       │   └── input = b.example-fw
 │       └── instance  (create)
 │           └── input
-│               ├── name = "b.example"
+│               ├── name = b.example
 │               └── tags
-│                   └── "web"
+│                   └── web
 └── terraform_data.worker
     └── -  (delete)
 

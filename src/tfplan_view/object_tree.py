@@ -161,9 +161,15 @@ def instance_key_text(key: str) -> str:
 
 
 def _bare_text(text: str) -> str:
-    """Plan text bare, or quoted where bare it would pass for the element
-    marker or a mask."""
-    if text == ELEMENT or text.startswith("<masked"):
+    """Plan text bare, or quoted where bare it would read as the tree's own
+    text: the element marker, a mask, the unknown marker, or text whose
+    leading or trailing whitespace would not show."""
+    if (
+        text in (ELEMENT, UNKNOWN)
+        or text.startswith("<masked")
+        or text[:1].isspace()
+        or text[-1:].isspace()
+    ):
         return quoted(text)
 
     return printable(text)
@@ -279,25 +285,20 @@ def rolled_up(
 
 
 def value_text(value: Any) -> str:
-    """A scalar: a mask bare, as its own marker; plan strings quoted."""
+    """A scalar: a mask bare, as its own marker; a plan string bare unless
+    it would read as the tree's own text (:func:`_bare_text`)."""
     if isinstance(value, Masked):
         return str(value)
 
     if isinstance(value, str):
-        return quoted(value)
+        return _bare_text(value)
 
     return json.dumps(value)
 
 
 def key_text(key: str) -> str:
-    """A map key: bare when masked or a plain identifier, else quoted."""
-    if isinstance(key, Masked):
-        return key
-
-    if key.isidentifier():
-        return key
-
-    return quoted(key)
+    """A map key, by the same rule as an instance key."""
+    return instance_key_text(key)
 
 
 def _is_empty(value: Any) -> bool:
@@ -468,7 +469,7 @@ class _Diff:
         if old.children:
             return [_line(key, UNKNOWN, self._tag(path, "was set"))]
 
-        old_text = old.label if key is None else old.label.split(" = ", 1)[1]
+        old_text = old.label if key is None else old.label[len(key) + 3 :]
 
         return [_line(key, old_text + self.arrow + UNKNOWN, self._tag(path))]
 
@@ -618,8 +619,8 @@ class _Diff:
         assert old is not None and new is not None
 
         if not old.children and not new.children:
-            old_text = old.label if key is None else old.label.split(" = ", 1)[1]
-            new_text = new.label if key is None else new.label.split(" = ", 1)[1]
+            old_text = old.label if key is None else old.label[len(key) + 3 :]
+            new_text = new.label if key is None else new.label[len(key) + 3 :]
 
             return [_line(key, old_text + self.arrow + new_text, self._tag(path))]
 

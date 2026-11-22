@@ -2,23 +2,23 @@ whole_marks  +3 outputs=1
 ├── hosts
 │   ├── a.example  (create)
 │   │   └── input
-│   │       ├── label = "a.example"
+│   │       ├── label = a.example
 │   │       ├── password = <masked new data>
-│   │       └── user = "admin"
+│   │       └── user = admin
 │   └── b.example  (create)
 │       └── input
-│           ├── label = "b.example"
+│           ├── label = b.example
 │           ├── password = <masked new data>
-│           └── user = "admin"
+│           └── user = admin
 ├── terraform_data.accounts  (create)
 │   └── input
 │       ├── authorized_users
-│       │   ├── "admin"
-│       │   └── "deploy"
+│       │   ├── admin
+│       │   └── deploy
 │       ├── login = <masked new data>
 │       └── sizes
-│           ├── "g6-standard-2"
-│           └── "g6-nanode-1"
+│           ├── g6-standard-2
+│           └── g6-nanode-1
 └── outputs
     └── server_configs = <masked new data>  (create)
 

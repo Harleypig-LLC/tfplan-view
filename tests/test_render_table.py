@@ -254,6 +254,21 @@ def _detailed_after(after):
     return render([ConfigPlan(name="c", failed=False, changes=(item,))], detailed=True)
 
 
+def test_the_table_keeps_quoting_values_the_tree_shows_bare():
+    # Red if the table takes the tree's bare rule (#40): the table is the
+    # precise, grep-able view, where "300" and 300 must differ.
+    after = {"device_name": "sda", "size": "300"}
+    item = _change(after=after)
+    config = ConfigPlan(name="c", failed=False, changes=(item,))
+    table = render([config], detailed=True)
+    tree = render_tree([config], group="config", detailed=True, color=False)
+
+    assert 'device_name = "sda"' in table
+    assert 'size = "300"' in table
+    assert "device_name = sda" in tree
+    assert "size = 300" in tree
+
+
 HOSTILE = ["k\x9b[2J", "k‮", "k\nforged", "k\x1b]0;t\x07", "k\U000e0041"]
 
 

@@ -3,23 +3,23 @@ create  +3 outputs=2
     ├── modules
     │   ├── a.example
     │   │   └── input
-    │   │       ├── host = "a.example"
+    │   │       ├── host = a.example
     │   │       └── settings = <masked new data>
     │   └── b.example
     │       └── input
-    │           ├── host = "b.example"
+    │           ├── host = b.example
     │           └── settings = <masked new data>
     ├── terraform_data.copy
     │   └── input
-    │       ├── plain = "terraform_data-modules-example"
+    │       ├── plain = terraform_data-modules-example
     │       └── url = <masked new data>
     └── outputs
         ├── hosts
-        │   ├── "a.example" = "a.example"
-        │   └── "b.example" = "b.example"
+        │   ├── a.example = a.example
+        │   └── b.example = b.example
         └── modules
             └── -
-                ├── "a.example"
-                └── "b.example"
+                ├── a.example
+                └── b.example
 
 Summary: 0 failed; 1 with changes (+3 outputs=2); 0 clean
