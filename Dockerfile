@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # tfplan-view as a container: plans are read from a read-only mount at
 # /plans and the tree is printed to stdout. The image holds no plan data
 # and the program writes nothing, so it runs with --read-only.
