@@ -70,14 +70,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--detailed",
         action="store_true",
-        help="show the known planned values under each resource",
+        help="show the known planned values under each resource; "
+        "--interactive always shows them",
     )
 
     parser.add_argument(
         "--outputs",
         action="store_true",
         help="show output changes in the tree; without it they are only "
-        "counted (outputs=N); the table and --interactive always show them",
+        "counted (outputs=N); the table always shows them, and "
+        "--interactive starts with them shown (its o key toggles them)",
     )
 
     parser.add_argument(
@@ -238,7 +240,7 @@ def interactive(configs: Sequence[ConfigPlan], args: argparse.Namespace) -> int:
     from tfplan_view.tui import TextualMissing, run_interactive
 
     try:
-        return run_interactive(configs, group=args.group, detailed=args.detailed)
+        return run_interactive(configs, group=args.group, outputs=args.outputs)
     except TextualMissing as exc:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_USAGE

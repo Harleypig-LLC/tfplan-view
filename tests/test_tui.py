@@ -1,4 +1,5 @@
 import asyncio
+import re
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -6,9 +7,17 @@ from pathlib import Path
 import pytest
 
 from tfplan_view import tui
-from tfplan_view.model import Action, Address, Change, ConfigPlan, load_config
+from tfplan_view.model import (
+    Action,
+    Address,
+    Change,
+    ConfigPlan,
+    OutputChange,
+    load_config,
+)
+from tfplan_view.render_tree import render_tree
 from tfplan_view.sources import Source
-from tfplan_view.summary import group_configs, printable, summarize
+from tfplan_view.summary import summarize
 
 FIXTURES = Path(__file__).parent / "fixtures" / "plans"
 CASES = sorted(p.stem for p in FIXTURES.glob("*.json"))
@@ -20,6 +29,9 @@ needs_textual = pytest.mark.skipif(
 
 # Markup Textual would parse in a string label; each must show as written.
 MARKUP = ("[bold]", "[/]", "[red]", "[@click=app.quit]")
+
+# The printed tree's branch glyphs, four columns a level.
+GLYPHS = re.compile(r"^(?:├── |└── |│   |    )*")
 
 
 def every_case() -> list[ConfigPlan]:
@@ -51,82 +63,125 @@ def markup_config() -> ConfigPlan:
     return ConfigPlan(
         name="[bold]cfg",
         failed=False,
-        changes=(change("[/]n", "[@click=app.quit]"),),
+        # Two in the module, so each keeps its name as a node of its own.
+        changes=(change("[/]n", "[@click=app.quit]"), change("m", "x")),
     )
 
 
-def plain_labels(nodes) -> list[str]:
-    out = []
+def output_only() -> ConfigPlan:
+    """A config whose one change is an output."""
+    output = OutputChange(
+        config="only_outputs",
+        name="url",
+        action=Action.CREATE,
+        actions=("create",),
+        after="https://example.test",
+        after_unknown=False,
+        sensitive=False,
+    )
 
-    for node in nodes:
-        out.append(node.plain)
-        out += plain_labels(node.children)
+    return ConfigPlan(name="only_outputs", failed=False, outputs=(output,))
 
-    return out
+
+def printed(configs, group, outputs=True) -> list[str]:
+    """The printed tree's lines with ``--detailed``, glyphs stripped."""
+    text = render_tree(
+        configs, group=group, detailed=True, color=False, outputs=outputs, width=None
+    )
+    tree, _, _ = text.rpartition("\n\nSummary: ")
+
+    return [GLYPHS.sub("", line) for line in tree.splitlines()]
 
 
 # --- the outline: no Textual needed ----------------------------------------
 
 
 @pytest.mark.parametrize("group", ["config", "action"])
-@pytest.mark.parametrize("detailed", [False, True])
-def test_outline_holds_no_canary(group, detailed):
+@pytest.mark.parametrize("outputs", [False, True])
+def test_outline_reads_as_the_printed_detailed_tree(group, outputs):
+    # Requirement 1. Breaks if the outline is built from anything but
+    # object_tree: the old path tree quoted keys, drew no labels and no diffs.
+    configs = every_case()
+    nodes = tui.outline(configs, group=group)
+    labels = [node.plain for node in tui.walk(nodes, outputs)]
+
+    assert len(labels) > 100
+    assert labels == printed(configs, group, outputs)
+
+
+def test_outline_holds_no_canary():
     assert CANARY in (FIXTURES / "sensitive.json").read_text(encoding="utf-8")
 
-    labels = plain_labels(tui.outline(every_case(), group=group, detailed=detailed))
+    nodes = tui.outline(every_case(), group="config")
+    labels = [node.plain for node in tui.walk(nodes, True)]
 
-    # A detailed outline of the sensitive fixture shows its masked values.
-    assert any("<masked new data>" in label for label in labels) == detailed
+    # Always detailed, so the sensitive fixture's masked values are shown.
+    assert any("<masked new data>" in label for label in labels)
     assert not [label for label in labels if CANARY in label]
 
 
-def test_outline_nests_like_the_text_tree():
-    nodes = tui.outline(
-        [load_config(Source("m", FIXTURES / "modules.json"))],
-        group="config",
-        detailed=False,
-    )
+def test_outline_marks_only_the_outputs_branch():
+    # A module call may be named "outputs" too; the flag, not the label,
+    # says which branch is the outputs.
+    ordinary = load_config(Source("o", FIXTURES / "ordinary.json"))
+    (node,) = tui.outline([ordinary], group="config")
 
-    (config,) = nodes
-    assert config.plain == "m  +5 ~1 -1"
-    assert [n.plain for n in config.children] == ["create", "update", "delete"]
+    assert [c.plain for c in node.children if c.outputs] == ["outputs"]
+    assert node.children[-1].outputs
+    assert not any(c.outputs for c in node.shown(False))
 
-    hosts = config.children[0].children[0]
-    assert hosts.plain == "hosts"
-    assert hosts.children[0].plain == "b.example"
-    assert [n.plain for n in hosts.children[0].children] == [
-        "boot_disk",
-        "firewall",
-        "instance",
-        "disks",
+
+def test_outline_lists_changed_configs_first_then_the_rest_by_name():
+    # Requirement 6. Breaks if the interface keeps the given order.
+    def plain(name, failed=False):
+        return ConfigPlan(name=name, failed=failed)
+
+    changed = load_config(Source("zz", FIXTURES / "modules.json"))
+    configs = [plain("quiet"), plain("b_broken", failed=True), changed, plain("A")]
+
+    tops = [n.plain for n in tui.outline(configs, group="config")]
+
+    assert tops == [
+        "zz  +5 ~1 -1",
+        "A  no change",
+        "b_broken  FAILED: did not plan",
+        "quiet  no change",
     ]
 
 
-def test_outline_action_grouping_puts_actions_on_top():
-    nodes = tui.outline(every_case(), group="action", detailed=False)
-
-    tops = [n.plain.split()[0] for n in nodes]
-    assert tops[:4] == ["create", "update", "replace", "delete"]
-    # Failed and clean configs are in the summary only, as in the text tree.
-    assert "broken" not in "".join(plain_labels(nodes))
-
-
 def test_outline_marks_failed_config():
-    (node,) = tui.outline(
-        [ConfigPlan(name="broken", failed=True)], group="config", detailed=False
-    )
+    (node,) = tui.outline([ConfigPlan(name="broken", failed=True)], group="config")
 
     assert node.plain == "broken  FAILED: did not plan"
-    assert (("FAILED: did not plan", tui.FAILED_STYLE)) in node.label
+    assert ("FAILED: did not plan", tui.FAILED_STYLE) in node.label
 
 
 def test_outline_escapes_control_characters():
-    config = markup_config()
-    hostile = config.model_copy(update={"name": "a\nb\x1b[2J"})
+    hostile = markup_config().model_copy(update={"name": "a\nb\x1b[2J"})
 
-    (node,) = tui.outline([hostile], group="config", detailed=False)
+    (node,) = tui.outline([hostile], group="config")
 
     assert node.plain.startswith("a\\nb\\x1b[2J")
+
+
+def test_summary_counts_and_names_no_config():
+    # Requirement 7, as the operator added to it: counts only, and the
+    # no-change part reads "with no change". Breaks on Summary.parts().
+    configs = [
+        ConfigPlan(name="broken", failed=True),
+        *(ConfigPlan(name=f"quiet{i}", failed=False) for i in range(3)),
+        load_config(Source("m", FIXTURES / "modules.json")),
+    ]
+    summary = summarize(configs)
+    segments = tui.summary_segments(summary)
+
+    assert "".join(t for t, _ in segments) == (
+        "Summary: 1 failed; 1 with changes (+5 ~1 -1); 3 with no change"
+    )
+    assert ("1 failed", tui.FAILED_STYLE) in segments
+    # The printed summary line still names them.
+    assert "1 failed (broken)" in summary.line()
+    assert summary.line().endswith("; 3 no change (quiet0, quiet1, quiet2)")
 
 
 class Refuse:
@@ -158,7 +213,7 @@ def test_run_interactive_without_textual(monkeypatch, name, forget):
     refuse(monkeypatch, name, *forget)
 
     with pytest.raises(tui.TextualMissing) as info:
-        tui.run_interactive(every_case(), group="config", detailed=False)
+        tui.run_interactive(every_case(), group="config")
 
     assert "pip install 'tfplan-view[tui]'" in str(info.value)
 
@@ -169,18 +224,18 @@ def test_other_import_errors_surface(monkeypatch):
     refuse(monkeypatch, "textual.widgets.tree", error=ImportError)
 
     with pytest.raises(ImportError) as info:
-        tui.make_app(every_case(), group="config", detailed=False)
+        tui.make_app(every_case(), group="config")
 
     assert not isinstance(info.value, tui.TextualMissing)
     assert "textual.widgets.tree" in str(info.value)
 
 
 def test_empty_text_names_failures():
-    clean = ConfigPlan(name="quiet", failed=False)
+    quiet = ConfigPlan(name="quiet", failed=False)
     failed = [ConfigPlan(name="a", failed=True), ConfigPlan(name="b\n", failed=True)]
 
-    assert tui.empty_text(summarize([clean])) == tui.EMPTY_TEXT
-    assert tui.empty_text(summarize([clean, *failed])) == (
+    assert tui.empty_text(summarize([quiet])) == tui.EMPTY_TEXT
+    assert tui.empty_text(summarize([quiet, *failed])) == (
         "No changes in the configs that planned; 2 failed: a, b\\n"
     )
 
@@ -199,10 +254,6 @@ def run(app, steps):
     return asyncio.run(main())
 
 
-def tree_of(app):
-    return app.query_one("#plan")
-
-
 def walk(node):
     for child in node.children:
         yield child
@@ -210,114 +261,316 @@ def walk(node):
 
 
 def labels(app) -> list[str]:
-    return [node.label.plain for node in walk(tree_of(app).root)]
+    return [node.label.plain for node in walk(app.tree.root)]
 
 
 def top_labels(app) -> list[str]:
-    return [node.label.plain for node in tree_of(app).root.children]
+    return [node.label.plain for node in app.tree.root.children]
 
 
 def status(app) -> str:
-    return str(app.query_one("#status").render())
+    return str(app.query_one("#summary").render())
+
+
+def menu(app) -> dict[str, str]:
+    from textual.widgets._footer import FooterKey
+
+    return {key.key: key.description for key in app.query(FooterKey)}
+
+
+def screen_lines(tree) -> list[str]:
+    return [tree.render_line(y).text.rstrip() for y in range(tree.size.height)]
+
+
+def find(app, prefix):
+    return next(n for n in walk(app.tree.root) if n.label.plain.startswith(prefix))
+
+
+async def expand_all(pilot):
+    await pilot.press("e")
+    await pilot.pause()
 
 
 @needs_textual
-def test_app_opens_on_fixtures():
-    app = tui.make_app(every_case(), group="config", detailed=False)
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_app_shows_the_printed_detailed_tree(group):
+    # Requirement 1, through the widget: every node, once opened.
+    configs = every_case()
+    app = tui.make_app(configs, group=group, outputs=True)
 
     async def steps(pilot):
-        return top_labels(app), status(app)
+        await expand_all(pilot)
+        return labels(app)
 
-    tops, line = run(app, steps)
-
-    # One top-level line per group, as the shared layer groups them.
-    def expected(group):
-        if group.failed:
-            state = "FAILED: did not plan"
-        elif group.clean:
-            state = "clean"
-        else:
-            state = group.counts.text()
-
-        return f"{printable(group.label)}  {state}"
-
-    assert tops == [expected(g) for g in group_configs(every_case(), "config")]
-    assert "broken  FAILED: did not plan" in tops
-    assert "Summary: 1 failed (broken);" in line
-    assert "Grouped by config, compact view" in line
+    assert run(app, steps) == printed(configs, group)
 
 
 @needs_textual
-def test_g_toggles_grouping():
-    app = tui.make_app(every_case(), group="config", detailed=False)
+def test_app_opens_collapsed_one_line_per_config_in_one_column():
+    # Requirements 4 and 5. Breaks if a branch opens expanded, or if the
+    # expand marker is drawn before the label, as Textual draws it.
+    configs = every_case()
+    app = tui.make_app(configs, group="config")
 
     async def steps(pilot):
-        before = top_labels(app)
+        tops = app.tree.root.children
+        return (
+            [n.is_expanded for n in tops],
+            [n.label.plain for n in tops],
+            screen_lines(app.tree),
+        )
+
+    expanded, tops, lines = run(app, steps)
+
+    assert len(tops) == len(configs)
+    assert not any(expanded)
+    shown = [line for line in lines if line]
+    assert len(shown) == len(configs)
+
+    # Each line starts with its config's label, in column 0, the marker
+    # after it on a branch and on no leaf.
+    for line, top in zip(shown, tops, strict=True):
+        assert line.startswith(top)
+
+    assert shown[0].endswith(tui.CLOSED_MARK)
+    assert not shown[-1].endswith(tui.CLOSED_MARK)
+
+
+@needs_textual
+def test_a_marker_sits_after_the_label_at_every_depth():
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        find(app, "modules").expand()
+        await pilot.pause()
+        return screen_lines(app.tree)
+
+    lines = run(app, steps)
+    under = [line for line in lines if line.startswith(("├── ", "└── "))]
+
+    # Siblings start in one column, branch or leaf.
+    assert under
+    assert all(re.match(r"^[├└]── [^ ▶▼]", line) for line in under)
+    assert any(line.endswith(tui.CLOSED_MARK) for line in under)
+
+
+@needs_textual
+def test_children_are_added_only_when_their_branch_opens():
+    # Requirement 2's second half. Breaks if every node is added up front.
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        before = [len(n.children) for n in app.tree.root.children]
+        modules = find(app, "modules")
+        modules.expand()
+        await pilot.pause()
+        below = [len(n.children) for n in modules.children]
+        return before, len(modules.children), below
+
+    before, opened, below = run(app, steps)
+
+    assert not any(before)
+    assert opened > 0
+    assert not any(below)
+
+
+@needs_textual
+def test_switching_the_grouping_rebuilds_nothing(monkeypatch):
+    # Requirement 2. Breaks if g clears and refills a tree, or builds the
+    # outline again.
+    built = []
+    real = tui.outline
+
+    def counting(configs, *, group):
+        built.append(group)
+        return real(configs, group=group)
+
+    monkeypatch.setattr(tui, "outline", counting)
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        first = app.tree
+        nodes = list(first.root.children)
         await pilot.press("g")
-        after = top_labels(app)
-        await pilot.press("g")
-        return before, after, top_labels(app)
+        second = app.tree
+        await pilot.press("g", "g")
+        return first, nodes, second, app.tree, list(first.root.children)
 
-    before, after, back = run(app, steps)
+    first, nodes, second, again, later = run(app, steps)
 
-    assert before[0].startswith("empty_unknown")
-    assert [label.split()[0] for label in after][:2] == ["create", "update"]
-    assert back == before
+    assert built == ["config", "action"]
+    assert first is not second
+    assert again is second
+    assert all(a is b for a, b in zip(later, nodes, strict=True))
 
 
 @needs_textual
-def test_d_toggles_detail():
-    app = tui.make_app(every_case(), group="config", detailed=False)
+def test_g_shows_the_other_grouping_and_names_it_in_the_menu():
+    app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        compact = labels(app)
+        before = top_labels(app), menu(app)
+        await pilot.press("g")
+        after = top_labels(app), menu(app)
+        await pilot.press("g")
+        return before, after, (top_labels(app), menu(app))
+
+    (tops, keys), (action_tops, action_keys), back = run(app, steps)
+
+    assert tops[0].startswith("empty_unknown")
+    assert [label.split()[0] for label in action_tops][:2] == ["create", "update"]
+    assert keys["g"] == "Group: config"
+    assert action_keys["g"] == "Group: action"
+    assert back == (tops, keys)
+
+
+@needs_textual
+def test_the_menu_has_outputs_and_no_detail():
+    # Requirement 8. Breaks if d Detail comes back, or o goes.
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        keys = menu(app)
+        before = labels(app)
         await pilot.press("d")
-        return compact, labels(app), status(app)
+        return keys, before, labels(app)
 
-    compact, detailed, line = run(app, steps)
+    keys, before, after = run(app, steps)
 
-    assert not any(" = " in label for label in compact)
-    assert any(label.startswith("id = ") for label in detailed)
-    assert any("<masked new data>" in label for label in detailed)
-    assert "detailed view" in line
+    assert list(keys)[:5] == ["g", "o", "e", "c", "q"]
+    assert keys["o"] == "Outputs"
+    assert "d" not in keys
+    assert after == before
+
+
+@needs_textual
+def test_o_toggles_the_outputs_and_keeps_the_folds():
+    app = tui.make_app(every_case(), group="config")
+
+    def children(prefix):
+        return [n.label.plain for n in find(app, prefix).children]
+
+    async def steps(pilot):
+        find(app, "ordinary").expand()
+        find(app, "modules").expand()
+        await pilot.pause()
+        hidden = children("ordinary")
+        await pilot.press("o")
+        shown = children("ordinary")
+        modules_open = find(app, "modules").is_expanded
+        await pilot.press("o")
+        return hidden, shown, modules_open, children("ordinary")
+
+    hidden, shown, modules_open, again = run(app, steps)
+
+    assert "outputs" not in hidden
+    assert shown == [*hidden, "outputs"]
+    assert modules_open
+    assert again == hidden
+
+
+@needs_textual
+def test_outputs_flag_starts_with_outputs_shown():
+    app = tui.make_app(every_case(), group="config", outputs=True)
+
+    async def steps(pilot):
+        node = find(app, "ordinary")
+        node.expand()
+        await pilot.pause()
+        return [n.label.plain for n in node.children]
+
+    assert run(app, steps)[-1] == "outputs"
+
+
+@needs_textual
+def test_a_config_changing_only_outputs_opens_once_they_are_shown():
+    app = tui.make_app([output_only()], group="config")
+
+    async def steps(pilot):
+        node = app.tree.root.children[0]
+        closed = node.allow_expand
+        await pilot.press("o")
+        node.expand()
+        await pilot.pause()
+        return closed, node.allow_expand, [n.label.plain for n in node.children]
+
+    closed, opens, below = run(app, steps)
+
+    assert not closed
+    assert opens
+    assert below == ["outputs"]
+
+
+@needs_textual
+def test_the_summary_counts_and_is_set_apart():
+    # Requirement 7. A rule above it, a top border; below it no line, only
+    # a background the key menu does not share.
+    configs = [
+        *every_case(),
+        ConfigPlan(name="quiet_a", failed=False),
+        ConfigPlan(name="quiet_b", failed=False),
+    ]
+    app = tui.make_app(configs, group="config")
+
+    async def steps(pilot):
+        summary = app.query_one("#summary")
+        footer = app.query_one("Footer")
+        return (
+            status(app),
+            summary.styles.border_top[0],
+            summary.styles.border_bottom[0],
+            summary.styles.background,
+            footer.styles.background,
+        )
+
+    line, top, bottom, background, menu_background = run(app, steps)
+
+    assert line.startswith("Summary: 1 failed; 10 with changes (")
+    assert line.endswith("; 3 with no change")
+    for name in ("broken", "no_changes", "quiet_a"):
+        assert name not in line
+    assert top not in ("", "none", "hidden")
+    assert bottom in ("", "none", "hidden")
+    assert background != menu_background
 
 
 @needs_textual
 def test_expand_and_collapse_all():
-    app = tui.make_app(every_case(), group="config", detailed=True)
+    app = tui.make_app(every_case(), group="config")
 
     def expanded(node):
         return [n.is_expanded for n in walk(node) if n.allow_expand]
 
     async def steps(pilot):
-        opened = expanded(tree_of(app).root)
+        await expand_all(pilot)
+        opened = expanded(app.tree.root)
         await pilot.press("c")
-        closed = expanded(tree_of(app).root)
-        root_open = tree_of(app).root.is_expanded
-        await pilot.press("e")
-        return opened, closed, root_open, expanded(tree_of(app).root)
+        closed = expanded(app.tree.root)
+        return opened, closed, app.tree.root.is_expanded
 
-    opened, closed, root_open, reopened = run(app, steps)
+    opened, closed, root_open = run(app, steps)
 
-    assert opened and all(opened)
+    assert len(opened) > 50
+    assert all(opened)
     assert not any(closed)
     assert root_open
-    assert all(reopened)
 
 
 @needs_textual
-@pytest.mark.parametrize("keys", [(), ("d",), ("g",), ("g", "d")])
+@pytest.mark.parametrize("keys", [(), ("o",), ("g",), ("g", "o")])
 def test_no_canary_in_any_node(keys):
-    app = tui.make_app(every_case(), group="config", detailed=False)
+    app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
         await pilot.press(*keys)
+        await expand_all(pilot)
         return labels(app), status(app)
 
     every, line = run(app, steps)
 
     # A floor, so an empty walk cannot pass.
-    assert len(every) > 20
+    assert len(every) > 100
+    assert any("<masked new data>" in label for label in every)
     assert not [label for label in every if CANARY in label]
     assert CANARY not in line
 
@@ -325,19 +578,20 @@ def test_no_canary_in_any_node(keys):
 @needs_textual
 def test_markup_in_plan_text_renders_literally():
     broken = ConfigPlan(name="[red]broken", failed=True)
-    app = tui.make_app([markup_config(), broken], group="config", detailed=True)
+    app = tui.make_app([markup_config(), broken], group="config")
 
     async def steps(pilot):
-        return labels(app), status(app), app.export_screenshot()
+        await expand_all(pilot)
+        return labels(app), app.export_screenshot()
 
-    every, line, screen = run(app, steps)
+    every, screen = run(app, steps)
 
     joined = "\n".join(every)
-    assert "[bold]cfg  +1" in joined
+    assert "[bold]cfg  +2" in joined
     assert "[red]mod" in joined
     assert "[/]n" in joined
-    assert 'v = "[@click=app.quit]"' in joined
-    assert "1 failed ([red]broken)" in line
+    assert "v = [@click=app.quit]" in joined
+    assert "[red]broken  FAILED: did not plan" in joined
 
     # What reaches the screen too, not only the label objects.
     for text in ("[bold]cfg", "[red]mod", "[/]n", "[@click=app.quit]", "[red]broken"):
@@ -346,7 +600,7 @@ def test_markup_in_plan_text_renders_literally():
 
 @needs_textual
 def test_q_quits():
-    app = tui.make_app(every_case(), group="config", detailed=False)
+    app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
         await pilot.press("q")
@@ -363,7 +617,7 @@ def test_empty_action_view_says_what_failed():
         ConfigPlan(name="quiet", failed=False),
         ConfigPlan(name="broken", failed=True),
     ]
-    app = tui.make_app(configs, group="action", detailed=False)
+    app = tui.make_app(configs, group="action")
 
     async def steps(pilot):
         return labels(app)
@@ -373,46 +627,41 @@ def test_empty_action_view_says_what_failed():
     ]
 
 
-def find(app, prefix):
-    return next(n for n in walk(tree_of(app).root) if n.label.plain.startswith(prefix))
-
-
 @needs_textual
-@pytest.mark.parametrize("keys", [("d",), ("g", "g"), ("d", "g", "g", "d")])
-def test_toggles_keep_folds_and_cursor(keys):
-    app = tui.make_app(every_case(), group="config", detailed=False)
+def test_switching_the_grouping_keeps_folds_and_cursor():
+    app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        find(app, "every_action").collapse()
-        # The cursor moves by line, so let the fold redraw the lines first.
+        find(app, "every_action").expand()
         await pilot.pause()
         modules = find(app, "modules")
-        tree_of(app).move_cursor(modules)
+        app.tree.move_cursor(modules)
         await pilot.pause()
-        assert tree_of(app).cursor_node is modules
+        assert app.tree.cursor_node is modules
 
-        await pilot.press(*keys)
+        await pilot.press("g", "g")
         await pilot.pause()
 
         return (
             find(app, "every_action").is_expanded,
             find(app, "modules").is_expanded,
-            tree_of(app).cursor_node.label.plain,
+            app.tree.cursor_node.label.plain,
         )
 
-    folded, other, cursor = run(app, steps)
+    opened, other, cursor = run(app, steps)
 
-    assert folded is False
-    assert other is True
+    assert opened is True
+    assert other is False
     assert cursor.startswith("modules")
 
 
 @needs_textual
 def test_long_labels_scroll_horizontally():
-    app = tui.make_app(every_case(), group="config", detailed=True)
+    app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        tree = tree_of(app)
+        await expand_all(pilot)
+        tree = app.tree
         widest = max(len(label) for label in labels(app))
         before = tree.scroll_x
         tree.scroll_right(animate=False)
