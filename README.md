@@ -258,6 +258,51 @@ What it cannot catch:
 - a secret that the provider and the plan never mark and no sensitive
   variable carries.
 
+## Container
+
+An image is published to `ghcr.io/harleypig-llc/tfplan-view` for every
+release, tagged with the version and `latest`. It carries the `tui` extra,
+runs as a non-root user, and holds no plan data. Mount the plans
+directory at `/plans`, read-only, because plans hold secrets:
+
+```sh
+docker run --rm --read-only -v "$PWD/plans:/plans:ro" \
+  ghcr.io/harleypig-llc/tfplan-view /plans
+```
+
+`--read-only` is optional; `tfplan-view` writes nothing, so it costs
+nothing. The working directory is `/plans`, so `NAME=PATH` sources can be
+relative to it:
+
+```sh
+docker run --rm --read-only -v "$PWD/plans:/plans:ro" \
+  ghcr.io/harleypig-llc/tfplan-view account=account.json domains=!
+```
+
+`--interactive` needs a terminal, so add `-it` (the interface itself is
+not built yet; #8 tracks it):
+
+```sh
+docker run --rm -it --read-only -v "$PWD/plans:/plans:ro" \
+  ghcr.io/harleypig-llc/tfplan-view --interactive /plans
+```
+
+**Pin by digest** where the result matters, such as a CI job or a wrapper
+script, so a re-pushed tag cannot change what runs. Read a release's
+digest, then use it in place of the tag:
+
+```sh
+docker buildx imagetools inspect ghcr.io/harleypig-llc/tfplan-view:0.1.0
+docker run --rm --read-only -v "$PWD/plans:/plans:ro" \
+  ghcr.io/harleypig-llc/tfplan-view@sha256:<digest> /plans
+```
+
+While the repository is private, so is the image: `docker login ghcr.io`
+with a token that has `read:packages` first.
+
+To build it locally, `docker build -t tfplan-view .`; add
+`--build-arg EXTRAS=` for an image without the `tui` extra.
+
 ## Development
 
 Packaging and dependencies are managed with [Poetry][poetry] 2.x.
