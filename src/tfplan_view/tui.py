@@ -43,6 +43,13 @@ GAP = "  "
 
 EMPTY_TEXT = "Nothing changes in any config; the summary names each one."
 
+# The packages whose absence means the `tui` extra is not installed; Rich
+# comes with Textual.
+EXTRA_PACKAGES = frozenset({"textual", "rich"})
+
+# A node's place in the tree: the plain labels from the top down to it.
+Path = tuple[str, ...]
+
 # Rich style names, the same colours the text tree uses.
 ACTION_STYLES: dict[Action, str] = {
     Action.CREATE: "green",
@@ -205,6 +212,23 @@ def summary_segments(summary: Summary) -> tuple[Segment, ...]:
     )
 
 
+def empty_text(summary: Summary) -> str:
+    """What an empty tree says: that nothing changes, unless a config failed.
+
+    Only action grouping can be empty with configs given, as failed and
+    clean configs are not listed there, so a failure must not read as
+    "nothing changes".
+    """
+    if not summary.failed:
+        return EMPTY_TEXT
+
+    names = ", ".join(printable(name) for name in summary.failed)
+
+    return (
+        f"No changes in the configs that planned; {len(summary.failed)} failed: {names}"
+    )
+
+
 def mode_text(group: GroupBy, detailed: bool) -> str:
     return f"Grouped by {group}, {'detailed' if detailed else 'compact'} view"
 
@@ -221,7 +245,12 @@ def make_app(configs: Sequence[ConfigPlan], *, group: GroupBy, detailed: bool) -
         from textual.widgets import Footer, Static, Tree
         from textual.widgets.tree import TreeNode
     except ImportError as exc:
-        raise TextualMissing from exc
+        # Only the extra being absent is ours to explain; a broken install
+        # of it, or anything else, surfaces as it is.
+        if exc.name in EXTRA_PACKAGES:
+            raise TextualMissing from exc
+
+        raise
 
     def text(segments: Sequence[Segment]) -> Text:
         # Text.assemble takes each string as plain text, never markup.
@@ -249,9 +278,12 @@ def make_app(configs: Sequence[ConfigPlan], *, group: GroupBy, detailed: bool) -
             self.configs = tuple(configs)
             self.group: GroupBy = group
             self.detailed = detailed
+            # Every branch's open state, kept across rebuilds so a toggle
+            # does not reopen what was folded; unseen branches open.
+            self.folds: dict[Path, bool] = {}
 
         def compose(self) -> ComposeResult:
-            yield Tree(Text("plans"), id="plan")
+            yield Tree[Path](Text("plans"), data=(), id="plan")
             yield Static(id="status")
             yield Footer()
 
@@ -263,32 +295,63 @@ def make_app(configs: Sequence[ConfigPlan], *, group: GroupBy, detailed: bool) -
 
         def rebuild(self) -> None:
             tree = self.query_one("#plan", Tree)
+            self._remember(tree.root)
+            cursor = tree.cursor_node.data if tree.cursor_node else None
             tree.clear()
 
             nodes = outline(self.configs, group=self.group, detailed=self.detailed)
+            summary = summarize(self.configs)
 
             for node in nodes:
-                self._add(tree.root, node)
+                self._add(tree.root, node, ())
 
             if not nodes:
-                tree.root.add_leaf(Text(EMPTY_TEXT, style="dim"))
+                tree.root.add_leaf(Text(empty_text(summary), style="dim"), data=())
 
-            tree.root.expand_all()
+            tree.root.expand()
 
-            status = text(summary_segments(summarize(self.configs)))
+            if cursor:
+                target = self._find(tree.root, cursor)
+
+                # The cursor moves by line, and lines exist once drawn.
+                if target is not None:
+                    self.call_after_refresh(tree.move_cursor, target)
+
+            status = text(summary_segments(summary))
             status.append("\n")
             status.append(mode_text(self.group, self.detailed), style="dim")
             self.query_one("#status", Static).update(status)
 
-        def _add(self, parent: TreeNode[None], node: Node) -> None:
+        def _remember(self, node: TreeNode[Path]) -> None:
+            for child in node.children:
+                if child.allow_expand and child.data:
+                    self.folds[child.data] = child.is_expanded
+
+                self._remember(child)
+
+        def _find(self, node: TreeNode[Path], path: Path) -> TreeNode[Path] | None:
+            for child in node.children:
+                if child.data == path:
+                    return child
+
+                if child.data and path[: len(child.data)] == child.data:
+                    return self._find(child, path)
+
+            return None
+
+        def _add(self, parent: TreeNode[Path], node: Node, above: Path) -> None:
+            path = (*above, node.plain)
+
             if not node.children:
-                parent.add_leaf(text(node.label))
+                parent.add_leaf(text(node.label), data=path)
                 return
 
-            branch = parent.add(text(node.label))
+            branch = parent.add(
+                text(node.label), data=path, expand=self.folds.get(path, True)
+            )
 
             for child in node.children:
-                self._add(branch, child)
+                self._add(branch, child, path)
 
         def action_toggle_group(self) -> None:
             self.group = "action" if self.group == "config" else "config"
