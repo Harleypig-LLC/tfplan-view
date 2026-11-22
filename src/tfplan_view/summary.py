@@ -778,8 +778,43 @@ def masking_line(config: str, note: MaskNote) -> str:
     return text
 
 
-def masking_lines(configs: Sequence[ConfigPlan]) -> list[str]:
-    """The ``--explain-masking`` section: a heading, then one line a mask."""
-    lines = [masking_line(c.name, note) for c in configs for note in c.masking]
+def masking_lines(
+    configs: Sequence[ConfigPlan],
+    width: int | None = None,
+    encoding: str | None = None,
+) -> list[str]:
+    """The ``--explain-masking`` section: a heading, then one entry a mask.
 
-    return [MASKING_HEADING, *(f"  {line}" for line in lines or ["nothing"])]
+    With ``width`` set an entry breaks at spaces to fit, continuing four
+    columns in; a word longer than the room stays whole, as an address
+    does in the tree. Text ``encoding`` cannot write is escaped first, so
+    the widths count the escapes.
+    """
+    lines = [masking_line(c.name, note) for c in configs for note in c.masking]
+    out = [MASKING_HEADING]
+
+    for line in lines or ["nothing"]:
+        out.extend(_wrap_words("  ", encodable(line, encoding), "    ", width))
+
+    return out
+
+
+def _wrap_words(first: str, text: str, indent: str, width: int | None) -> list[str]:
+    if width is None:
+        return [first + text]
+
+    head, *words = text.split(" ")
+    lines: list[str] = []
+    line = first + head
+
+    for word in words:
+        if display_width(f"{line} {word}") > width:
+            lines.append(line)
+            line = indent + word
+
+        else:
+            line = f"{line} {word}"
+
+    lines.append(line)
+
+    return lines

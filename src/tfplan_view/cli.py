@@ -15,7 +15,7 @@ from tfplan_view.model import ConfigPlan, load_config
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
-from tfplan_view.summary import encodable, masking_lines
+from tfplan_view.summary import masking_lines
 
 EXIT_OK = 0
 EXIT_INPUT = 1
@@ -209,10 +209,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         text = render_tree(configs, **options)
 
     if args.explain_masking:
-        lines = masking_lines(configs)
-        text += "\n" + "".join(
-            encodable(line, options["encoding"]) + "\n" for line in lines
-        )
+        lines = masking_lines(configs, options["width"], options["encoding"])
+        text += "\n" + "".join(line + "\n" for line in lines)
 
     try:
         out.write(text)

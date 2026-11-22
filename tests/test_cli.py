@@ -626,6 +626,45 @@ FIXTURES = Path(__file__).parent / "fixtures"
 CANARY = "SENSITIVE-CANARY"
 SECRET = "SENSITIVE-CANARY-EXPLAIN-0001"
 
+# Short and long canaries the substring rule must still catch: a password
+# under 16 characters in a URL, a lower-case passphrase in a command, and a
+# token embedded in an instance key.
+PASSWORD = "Pa55w0rd!xyz"
+PASSPHRASE = "correcthorsebatterystaple"
+TOKEN = "tok3n-0123456789"
+
+
+def _canary_plan() -> dict:
+    return {
+        "format_version": "1.2",
+        "configuration": {"root_module": {}},
+        "resource_changes": [
+            {
+                "address": f'x_thing.db["k-{TOKEN}"]',
+                "mode": "managed",
+                "type": "x_thing",
+                "name": "db",
+                "index": f"k-{TOKEN}",
+                "change": {
+                    "actions": ["create"],
+                    "before": None,
+                    "after": {
+                        "secrets": {
+                            "pw": PASSWORD,
+                            "phrase": PASSPHRASE,
+                            "token": TOKEN,
+                        },
+                        "dsn": f"postgres://app:{PASSWORD}@db/app",
+                        "command": f"mysql --password={PASSPHRASE} -e 'select 1'",
+                    },
+                    "before_sensitive": False,
+                    "after_sensitive": {"secrets": True},
+                    "after_unknown": {},
+                },
+            }
+        ],
+    }
+
 
 def _explained_plan() -> dict:
     """A plan whose secret is masked by every rule, as a value and as a key."""
@@ -681,18 +720,55 @@ def test_explain_masking_lists_each_mask_with_its_rule_and_source(capsys, write_
 
 def test_explain_masking_never_shows_a_secret_its_length_or_hash(capsys, write_plan):
     path = write_plan("servers.json", _explained_plan())
+    canaries = write_plan("canaries.json", _canary_plan())
     sensitive = FIXTURES / "plans" / "sensitive.json"
+    secrets = (SECRET, PASSWORD, PASSPHRASE, TOKEN)
+
+    # Positive control: the plan holds every one, in its unmarked copies too.
+    plans = path.read_text() + canaries.read_text()
+    assert all(plans.count(secret) >= 2 for secret in secrets)
 
     for fmt in ("tree", "table"):
-        _, out, _ = run(
-            capsys, "--format", fmt, "--explain-masking", f"s={path}", f"t={sensitive}"
-        )
+        for detail in ((), ("--detailed",)):
+            _, out, _ = run(
+                capsys,
+                "--format",
+                fmt,
+                *detail,
+                "--explain-masking",
+                f"s={path}",
+                f"c={canaries}",
+                f"t={sensitive}",
+            )
+            explained = out.split("Masked:")[1]
 
-        # Positive control: the section is there and has something in it.
-        assert "Masked:\n  s: " in out
-        assert CANARY not in out
-        assert str(len(SECRET)) not in out.split("Masked:")[1]
-        assert hashlib.sha256(SECRET.encode()).hexdigest()[:6] not in out
+            # Positive control: the section is there and has something in it.
+            assert "Masked:\n  s: " in out
+            assert "  c: x_thing.db[(sensitive)#1] instance key" in explained
+            assert CANARY not in out
+
+            for secret in secrets:
+                assert secret not in out
+                assert f" {len(secret)}" not in explained
+                assert hashlib.sha256(secret.encode()).hexdigest()[:6] not in out
+
+
+def test_explain_masking_wraps_to_the_width_and_not_with_no_wrap(capsys, write_plan):
+    path = write_plan("servers.json", _explained_plan())
+
+    _, wrapped, _ = run(capsys, "--width", "50", "--explain-masking", f"s={path}")
+    _, unwrapped, _ = run(capsys, "--no-wrap", "--explain-masking", f"s={path}")
+
+    wrapped_lines = wrapped.split("Masked:\n")[1].splitlines()
+    unwrapped_lines = unwrapped.split("Masked:\n")[1].splitlines()
+
+    # The address alone is 33 columns, so every entry needs a second line.
+    assert len(wrapped_lines) > len(unwrapped_lines) == 6
+    assert all(len(line) <= 50 for line in wrapped_lines)
+    assert all(line.startswith("  s: ") for line in unwrapped_lines)
+    assert " ".join(w.strip() for w in wrapped_lines) == " ".join(
+        u.strip() for u in unwrapped_lines
+    )
 
 
 def test_explain_masking_says_when_nothing_was_masked(capsys):

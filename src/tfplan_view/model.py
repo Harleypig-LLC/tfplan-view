@@ -18,9 +18,9 @@ Masking ``after`` runs two rules, and each one alone leaks on real plans:
   So is every value of an output whose change or declaration is sensitive.
 * **By value.** Values found under a mark (``before_sensitive`` included),
   and the values and defaults of variables declared sensitive, are
-  collected. Any string leaf or map key equal to a collected string is
-  masked, and so is one containing a collected string that
-  :func:`secret_shaped` accepts; any number equal in value to a collected
+  collected. Any string leaf, map key or instance key equal to a
+  collected string is masked, and so is one containing a collected string
+  that :func:`substring_eligible` accepts; any number equal in value to a collected
   number is masked, whether it is written as a number or a string.
   Booleans and numbers of fewer than :data:`MIN_NUMBER_DIGITS` digits are
   never collected: the first rule still masks them where they are marked.
@@ -30,10 +30,10 @@ Masking ``after`` runs two rules, and each one alone leaks on real plans:
 
 Identifiers come from configuration, not from data, so the by-value rule
 never touches a resource type or name, a module or output name, an action
-or an attribute name; Terraform marks none of them either. An instance key
-(``for_each`` or ``count``) is data, and is masked only when it equals a
-collected value whole: an ordinary value under a mark (``"linode"``, a
-host's own label) must not blank every address containing it.
+or a resource's top-level attribute names; Terraform marks none of them
+either. Deeper keys cannot be told from map keys without the schema, so
+they take the rule. An instance key (``for_each`` or ``count``) is data
+and takes it too, in the current address and in a previous one alike.
 
 Every mask is recorded as a :class:`MaskNote`, naming what was masked, by
 which rule, and where the matching secret was collected; never the value.
@@ -122,13 +122,15 @@ def _check_step(value: Any) -> Any:
 MaskedKey = Annotated[str | int | None, PlainValidator(_check_key)]
 MaskedStep = Annotated[str | int, PlainValidator(_check_step)]
 
-# A collected string masks the strings containing it only from this length,
-# and only if it is not a plain name (see secret_shaped). Shorter values,
-# and long plain names, still mask a leaf they equal whole. Sixteen keeps
-# ordinary values under a mark ("linode", "linode/grub2", a host label)
-# from blanking every string they occur in, and is still shorter than the
-# tokens, keys and passwords the substring rule is for.
-MIN_SUBSTRING = 16
+# A collected string masks the strings containing it from MIN_SUBSTRING
+# characters if it is secret-shaped, and from MIN_ANY_SUBSTRING whatever its
+# shape (see substring_eligible). A shorter plain name ("linode",
+# "harleydev.com") masks only a leaf or key it equals whole, so an ordinary
+# value under a mark cannot blank every string it occurs in. Six keeps
+# "true", "false", "null" and four- or five-digit ports out; sixteen brings a
+# lower-case passphrase of words back in.
+MIN_SUBSTRING = 6
+MIN_ANY_SUBSTRING = 16
 
 # A sensitive number with fewer digits than this is not collected: 0, 1, 2
 # and small counts are in every plan, and masking each copy would blank it.
@@ -141,32 +143,39 @@ _NUMBER_TEXT = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
 # A plain name: letters and the separators of identifiers, hostnames and
 # paths, with each run of letters in one case (``linode``, ``LINODE``) or
 # capitalised (``Linode``).
-_NAME_CHARS = re.compile(r"[A-Za-z._/-]+")
+_NAME_CHARS = re.compile(r"[A-Za-z._/-]*")
 _LETTER_RUN = re.compile(r"[A-Za-z]+")
 _ONE_CASE = re.compile(r"[a-z]+|[A-Z]+|[A-Z][a-z]+")
 
 
 def secret_shaped(text: str) -> bool:
-    """Whether ``text``, collected, may mask the strings that contain it.
+    """Whether ``text`` looks like a token, key or password, not a name.
 
-    It must be at least :data:`MIN_SUBSTRING` characters and not a plain
-    name. A plain name holds only letters and ``. _ / -``, and every run of
-    letters in it is all lower case, all upper case, or capitalised, so
-    ``us-central.linodeobjects.com`` and ``/etc/ssl/certs`` are plain.
-    Anything else fails toward masking: a digit beside letters (hex, a
-    UUID, most tokens), digits alone, mixed case inside a run (base64,
-    random letters), or any other character (``+ = ~ : @``, a space). So
-    ``web01.example.com`` is secret-shaped too.
+    A plain name holds only letters and ``. _ / -``, and every run of
+    letters in it is all lower case, all upper case or capitalised:
+    ``linode``, ``harleydev.com``, ``/etc/ssl/certs``. Anything else is
+    secret-shaped: a digit (with or without letters: hex, a UUID, most
+    tokens, ``linode/grub2``), any other character (``+ = ~ : @ !``, a
+    space), or mixed case inside a run of letters (base64).
     """
-    if len(text) < MIN_SUBSTRING:
-        return False
-
     if not _NAME_CHARS.fullmatch(text):
         return True
 
-    runs = _LETTER_RUN.findall(text)
+    return not all(_ONE_CASE.fullmatch(run) for run in _LETTER_RUN.findall(text))
 
-    return not runs or not all(_ONE_CASE.fullmatch(run) for run in runs)
+
+def substring_eligible(text: str) -> bool:
+    """Whether ``text``, collected, masks the strings that contain it.
+
+    A secret-shaped value of :data:`MIN_SUBSTRING` characters or more does,
+    and so does any value of :data:`MIN_ANY_SUBSTRING` or more, so a
+    lower-case passphrase is caught too. A shorter plain name masks only
+    what equals it.
+    """
+    if len(text) >= MIN_ANY_SUBSTRING:
+        return True
+
+    return len(text) >= MIN_SUBSTRING and secret_shaped(text)
 
 
 class Rule(StrEnum):
@@ -175,6 +184,8 @@ class Rule(StrEnum):
     MARK = "mark"
     EXACT = "exact"
     SUBSTRING = "substring"
+    # A previous address that does not parse, masked whole.
+    UNPARSED = "unparsed"
 
 
 class Action(StrEnum):
@@ -502,14 +513,22 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
 
     _add_sensitive_variables(secrets, root, raw.variables or {})
 
+    # Every instance key is numbered before any address is built, in the
+    # order the plan holds them: module keys, the index, then the keys of a
+    # previous address, so a moved key reads the same in both.
+    paths = [_module_path(entry) for entry in resource_changes]
+    keys = _instance_keys(_every_key(resource_changes, paths), secrets)
+
     # Addresses are built for every entry, shown or not, because a secret
     # collected from a dropped no-op is still reported by where it was.
-    paths = [_module_path(entry) for entry in resource_changes]
-    keys = _instance_keys(resource_changes, paths, secrets)
-    addresses = [
-        _address(entry, path, keys) if path is not None else None
-        for entry, path in zip(resource_changes, paths, strict=True)
-    ]
+    addresses: list[Address | None] = []
+
+    for index, (entry, path) in enumerate(zip(resource_changes, paths, strict=True)):
+        try:
+            addresses.append(_address(entry, path, keys) if path is not None else None)
+        except ValidationError as exc:
+            where = f"{name}: resource_changes[{index}]"
+            raise InputError(f"{where}: {_model_error(exc)}") from None
 
     secrets.items = [
         address.full if address else f"resource_changes[{index}]"
@@ -520,11 +539,15 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
 
     for index, entry in enumerate(resource_changes):
         where = f"{name}: resource_changes[{index}]"
+        address = addresses[index]
+
+        # Noted for dropped entries too: their addresses can be a note's
+        # source, and a masked key there is explained like any other.
+        if address is not None:
+            _note_instance_keys(address, keys, secrets)
 
         try:
-            change = _resource_change(
-                name, where, entry, addresses[index], keys, secrets
-            )
+            change = _resource_change(name, where, entry, address, keys, secrets)
         except ValidationError as exc:
             raise InputError(f"{where}: {_model_error(exc)}") from None
 
@@ -608,7 +631,6 @@ def _resource_change(
         raise InputError(f"{where}: malformed module_address") from None
 
     item = address.full
-    _note_instance_keys(address, keys, secrets)
 
     # Attribute names come from the provider's schema, never from data.
     changed: tuple[str, ...] = ()
@@ -641,9 +663,7 @@ def _resource_change(
             secrets.scrub(entry.deposed, item, "deposed key") if entry.deposed else None
         ),
         previous_address=(
-            secrets.scrub(previous, item, "previous address", in_address=True)
-            if previous
-            else None
+            _previous_address(previous, item, keys, secrets) if previous else None
         ),
     )
 
@@ -757,6 +777,54 @@ def _hcl_string(text: str, pos: int) -> tuple[str, int]:
     raise ValueError("unterminated module address key")
 
 
+def _key_at(text: str, pos: int) -> tuple[str | int | None, int]:
+    """The instance key at ``text[pos]``, if any, and the position after it."""
+    key: str | int | None = None
+
+    if text.startswith('["', pos):
+        key, pos = _hcl_string(text, pos + 1)
+
+    elif text.startswith("[", pos):
+        number = _INT_KEY.match(text, pos + 1)
+
+        if number is None:
+            raise ValueError("module address key is malformed")
+
+        key, pos = int(number.group()), number.end()
+
+    if key is not None:
+        if not text.startswith("]", pos):
+            raise ValueError("module address key is malformed")
+
+        pos += 1
+
+    return key, pos
+
+
+def _module_steps(text: str, pos: int) -> tuple[tuple[ModuleStep, ...], int]:
+    """The ``module.a["k"].`` steps from ``pos``, and where they end."""
+    steps: list[ModuleStep] = []
+
+    while text.startswith("module.", pos):
+        match = _IDENT.match(text, pos + len("module."))
+
+        if match is None:
+            raise ValueError("module address step has no name")
+
+        key, pos = _key_at(text, match.end())
+        steps.append((match.group(), key))
+
+        if pos == len(text):
+            break
+
+        if not text.startswith(".", pos):
+            raise ValueError("module address has trailing text")
+
+        pos += 1
+
+    return tuple(steps), pos
+
+
 def parse_module_path(text: str | None) -> tuple[ModuleStep, ...]:
     """Split ``module.a["k"].module.b[0]`` into ``(("a", "k"), ("b", 0))``.
 
@@ -767,47 +835,44 @@ def parse_module_path(text: str | None) -> tuple[ModuleStep, ...]:
     if not text:
         return ()
 
-    steps: list[ModuleStep] = []
-    pos = 0
+    if not text.startswith("module."):
+        raise ValueError("module address step does not start with module.")
 
-    while True:
-        if not text.startswith("module.", pos):
-            raise ValueError("module address step does not start with module.")
+    steps, pos = _module_steps(text, 0)
 
-        match = _IDENT.match(text, pos + len("module."))
+    # A trailing "." is consumed as if a resource followed it.
+    if pos != len(text) or text.endswith("."):
+        raise ValueError("module address has trailing text")
 
-        if match is None:
-            raise ValueError("module address step has no name")
+    return steps
 
-        pos = match.end()
-        key: str | int | None = None
 
-        if text.startswith('["', pos):
-            key, pos = _hcl_string(text, pos + 1)
+# A resource part of an address: an optional mode, then type and name.
+_RESOURCE = re.compile(
+    r"(?:(?:data|ephemeral)\.)?[A-Za-z_][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_-]*"
+)
 
-        elif text.startswith("[", pos):
-            number = _INT_KEY.match(text, pos + 1)
 
-            if number is None:
-                raise ValueError("module address key is malformed")
+def parse_address(
+    text: str,
+) -> tuple[tuple[ModuleStep, ...], str, str | int | None]:
+    """Split a resource address into its module steps, resource and key.
 
-            key, pos = int(number.group()), number.end()
+    ``module.a["k"].data.x_thing.b[0]`` is ``((("a", "k"),),
+    "data.x_thing.b", 0)``. Raises ValueError.
+    """
+    steps, pos = _module_steps(text, 0)
+    match = _RESOURCE.match(text, pos)
 
-        if key is not None:
-            if not text.startswith("]", pos):
-                raise ValueError("module address key is malformed")
+    if match is None:
+        raise ValueError("address has no resource")
 
-            pos += 1
+    index, pos = _key_at(text, match.end())
 
-        steps.append((match.group(), key))
+    if pos != len(text):
+        raise ValueError("address has trailing text")
 
-        if pos == len(text):
-            return tuple(steps)
-
-        if not text.startswith(".", pos):
-            raise ValueError("module address has trailing text")
-
-        pos += 1
+    return steps, match.group(), index
 
 
 def _module_path(entry: _RawResourceChange) -> tuple[ModuleStep, ...] | None:
@@ -826,36 +891,48 @@ def _key_id(key: str | int) -> _KeyId:
     return (isinstance(key, str), key)
 
 
-def _instance_keys(
-    entries: list[_RawResourceChange],
-    paths: list[tuple[ModuleStep, ...] | None],
-    secrets: _Secrets,
-) -> dict[_KeyId, tuple[Masked, _Match]]:
-    """Every instance key equal to a collected value, with its shown name.
+def _every_key(
+    entries: list[_RawResourceChange], paths: list[tuple[ModuleStep, ...] | None]
+) -> Iterator[str | int | None]:
+    for entry, path in zip(entries, paths, strict=True):
+        yield from (key for _, key in path or ())
+        yield entry.index
 
-    Keys are compared whole, never by substring: an ordinary value under a
-    mark (a host's own label beside its password) must not blank an
-    address it merely occurs in. Masked keys are ``(sensitive)#n``,
-    numbered in the sorted order of the originals across the config, so
-    two instances stay two and one key reads the same in every address.
+        if entry.previous_address:
+            try:
+                previous, _, index = parse_address(entry.previous_address)
+            except ValueError:
+                continue
+
+            yield from (key for _, key in previous)
+            yield index
+
+
+def _instance_keys(
+    keys: Iterable[str | int | None], secrets: _Secrets
+) -> dict[_KeyId, tuple[Masked, _Match]]:
+    """Every instance key the by-value rule masks, with its shown name.
+
+    A key is data, so it takes the rule a value does: equal to a collected
+    value, or containing one :func:`substring_eligible` accepts. Masked keys
+    are ``(sensitive)#n``, numbered by first appearance in the plan (a
+    sorted order would tell how the originals compare), so two instances
+    stay two and one key reads the same in every address.
     """
     found: dict[_KeyId, _Match] = {}
 
-    for entry, path in zip(entries, paths, strict=True):
-        keys = [key for _, key in path or ()] + [entry.index]
+    for key in keys:
+        if key is None or _key_id(key) in found:
+            continue
 
-        for key in keys:
-            if key is None or _key_id(key) in found:
-                continue
+        match = secrets.matches(key)
 
-            match = secrets.matches_exact(key)
-
-            if match:
-                found[_key_id(key)] = match
+        if match:
+            found[_key_id(key)] = match
 
     return {
-        key: (Masked(f"{MASK}#{n}"), found[key])
-        for n, key in enumerate(sorted(found), 1)
+        key: (Masked(f"{MASK}#{n}"), match)
+        for n, (key, match) in enumerate(found.items(), 1)
     }
 
 
@@ -866,6 +943,42 @@ def _shown_key(
         return key
 
     return keys[_key_id(key)][0]
+
+
+def _previous_address(
+    text: str,
+    item: str,
+    keys: dict[_KeyId, tuple[Masked, _Match]],
+    secrets: _Secrets,
+) -> str:
+    """A moved resource's previous address, its keys masked as the current
+    address's are.
+
+    One that does not parse is masked whole, since its keys cannot be found.
+    """
+    try:
+        path, resource, index = parse_address(text)
+    except ValueError:
+        secrets.note(item, "previous address", (), Rule.UNPARSED)
+        return MASKED
+
+    module = tuple((name, _shown_key(key, keys)) for name, key in path)
+    shown = _shown_key(index, keys)
+    masked = [k for k in [k for _, k in module] + [shown] if isinstance(k, Masked)]
+
+    if not masked:
+        return text
+
+    matches = dict(keys.values())
+
+    for key in masked:
+        match = matches[key]
+        secrets.note(item, "previous address", (key,), match.rule, match)
+
+    steps = [f"module.{call}{_key_text(key)}" for call, key in module]
+    steps.append(resource + _key_text(shown))
+
+    return ".".join(steps)
 
 
 def _address(
@@ -1137,14 +1250,14 @@ class _Secrets:
             if sum(char.isdigit() for char in text) >= MIN_NUMBER_DIGITS:
                 _remember(self._numbers, number, found)
 
-                if secret_shaped(text):
+                if substring_eligible(text):
                     _remember(self._substrings, text, found)
 
         # The empty string discloses nothing either.
         if isinstance(leaf, str) and leaf:
             _remember(self._strings, leaf, found)
 
-            if secret_shaped(leaf):
+            if substring_eligible(leaf):
                 _remember(self._substrings, leaf, found)
 
     def matches(self, leaf: Any) -> _Match | None:
@@ -1178,28 +1291,9 @@ class _Secrets:
 
         return None
 
-    def _in_address(self, text: str) -> _Match | None:
-        """A collected value written as an instance key inside ``text``."""
-        for secret, found in self._strings.items():
-            if f"[{_hcl_quote(secret)}]" in text:
-                return _Match(Rule.EXACT, found)
-
-        for number, found in self._numbers.items():
-            if number == number.to_integral_value() and f"[{_plain(number)}]" in text:
-                return _Match(Rule.EXACT, found)
-
-        return None
-
-    def scrub(
-        self, text: str, item: str, part: MaskPart, in_address: bool = False
-    ) -> str:
-        """``text`` whole, or :data:`MASKED` if a secret matches it.
-
-        ``in_address`` also masks an address that holds a collected value as
-        one of its instance keys, which the substring rule would not reach
-        for a short key.
-        """
-        match = self.matches(text) or (self._in_address(text) if in_address else None)
+    def scrub(self, text: str, item: str, part: MaskPart) -> str:
+        """``text`` whole, or :data:`MASKED` if a secret matches it."""
+        match = self.matches(text)
 
         if not match:
             return text
@@ -1217,7 +1311,10 @@ class _Secrets:
         match: _Match | None = None,
     ) -> None:
         source = self._origin(match.found[0]) if match else None
-        more = len(match.found) - 1 if match else 0
+
+        # Places, not sides: a value both before and after at one path is
+        # one place.
+        more = len({(f.ref, f.path) for f in match.found}) - 1 if match else 0
 
         self.notes.append(
             MaskNote(
