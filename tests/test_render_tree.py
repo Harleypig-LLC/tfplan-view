@@ -8,6 +8,7 @@ import pytest
 from tfplan_view.model import MASKED, Action, Address, Change, ConfigPlan, load_config
 from tfplan_view.render_tree import render_tree
 from tfplan_view.sources import Source
+from tfplan_view.summary import GroupBy
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SNAPSHOTS = Path(__file__).parent / "snapshots"
@@ -43,11 +44,42 @@ WIDTH = 80
 
 
 def render(
-    configs, group="config", detailed=False, color=False, ascii=False, width=WIDTH
+    configs,
+    group: GroupBy = "config",
+    detailed=False,
+    color=False,
+    ascii=False,
+    width: int | None = WIDTH,
+    encoding: str | None = None,
 ):
     return render_tree(
-        configs, group=group, detailed=detailed, color=color, ascii=ascii, width=width
+        configs,
+        group=group,
+        detailed=detailed,
+        color=color,
+        ascii=ascii,
+        width=width,
+        encoding=encoding,
     )
+
+
+def columns(text: str) -> int:
+    """Terminal columns, counted here rather than by the code under test."""
+    return sum(
+        0
+        if unicodedata.combining(c)
+        else 2
+        if unicodedata.east_asian_width(c) in "WF"
+        else 1
+        for c in text
+    )
+
+
+def summary_text(output: str) -> str:
+    """The summary line, its wrapped lines joined back into one."""
+    block = output.rstrip("\n").split("\n\n")[-1]
+
+    return " ".join(line.strip() for line in block.splitlines())
 
 
 def snapshot_path(name: str, group: str, detailed: bool) -> Path:
@@ -144,7 +176,7 @@ def test_detailed_view_shows_no_empty_or_unknown_value(tool):
 
 @pytest.mark.parametrize("group", GROUPS)
 def test_summary_names_the_failed_and_the_clean_config(group):
-    last = render(every_case("plans"), group).splitlines()[-1]
+    last = summary_text(render(every_case("plans"), group))
 
     assert last.startswith("Summary: 1 failed (broken);")
     assert last.endswith("; 1 clean (no_changes)")
@@ -241,8 +273,9 @@ def test_brackets_wrap_to_the_width(width, ascii):
 
     # An entry longer than the room left stays whole, so check only lines
     # that can break: those holding a separator.
-    for line in output.splitlines()[:-1]:
-        if len(line) > width:
+    # The summary line included: it wraps after a ";" like any bracket.
+    for line in output.splitlines():
+        if columns(line) > width:
             assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", ")), line
 
 
@@ -310,3 +343,57 @@ def test_a_hostile_map_key_cannot_reach_the_terminal(key):
 
     assert not any(unicodedata.category(c) in {"Cc", "Cf"} for c in output if c != "\n")
     assert len(output.splitlines()) == 6
+
+
+# --- wide characters, and what the stream cannot encode --------------------
+
+
+def _named(*names: str, config: str = "c") -> ConfigPlan:
+    changes = tuple(
+        Change(
+            config=config,
+            action=Action.CREATE,
+            actions=("create",),
+            address=Address(
+                module=(),
+                mode="managed",
+                type="t",
+                name=name,
+                index=None,
+                full=f"t.{name}",
+            ),
+            changed=(),
+            after={},
+            after_unknown={},
+        )
+        for name in names
+    )
+
+    return ConfigPlan(name=config, failed=False, changes=changes)
+
+
+def test_wrapping_counts_a_wide_character_as_two_columns():
+    # Twelve wide names: by len() the bracket fits 40, by columns it does not.
+    config = _named(*(f"日本{i:02}" for i in range(12)))
+    lines = render([config], width=40).splitlines()
+
+    bracket = [line for line in lines if "日本" in line]
+    assert len(bracket) > 1
+    assert all(columns(line) <= 40 for line in bracket)
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_unencodable_text_is_escaped_before_it_is_wrapped(encoding):
+    config = _named(*(f"日本é{i:02}" for i in range(8)), config="é日本")
+    # ASCII glyphs, as the CLI chooses for a stream that cannot draw boxes.
+    output = render([config], width=40, ascii=True, encoding=encoding)
+
+    # Encodes as it is: nothing is left for the writer to escape.
+    output.encode(encoding)
+
+    assert "\\u65e5\\u672c" in output
+    assert ("é" in output) == (encoding == "cp1252")
+
+    for line in output.splitlines():
+        if columns(line) > 40:
+            assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", "))

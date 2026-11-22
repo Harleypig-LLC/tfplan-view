@@ -19,6 +19,9 @@ from tfplan_view.summary import (
     Counts,
     address_tree,
     change_flags,
+    cut,
+    display_width,
+    encodable,
     group_configs,
     known_values,
     printable,
@@ -534,3 +537,43 @@ def test_row_text_is_printable():
 
     for text in (rows[0].config, rows[0].type, rows[0].address, *rows[0].changed):
         assert not any(unicodedata.category(c) in {"Cc", "Cf"} for c in text)
+
+
+# --- terminal columns and encodings ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "width"),
+    [
+        ("ab", 2),
+        ("日本", 4),
+        ("ｱ", 1),
+        ("\uff21", 2),
+        ("e\u0301", 1),
+        ("🙂", 2),
+        ("", 0),
+    ],
+    ids=["ascii", "cjk", "half-width", "full-width", "combining", "emoji", "empty"],
+)
+def test_display_width_counts_terminal_columns(text, width):
+    assert display_width(text) == width
+
+
+def test_cut_splits_by_columns_and_always_makes_progress():
+    assert cut("日本語x", 3) == ("日", "本語x")
+    assert cut("日本語x", 4) == ("日本", "語x")
+    assert cut("日", 1) == ("日", "")
+    assert cut("abc", 5) == ("abc", "")
+
+
+@pytest.mark.parametrize(
+    ("encoding", "expected"),
+    [
+        ("ascii", "\\xe9\\u65e5\\u672c"),
+        ("cp1252", "é\\u65e5\\u672c"),
+        ("utf-8", "é日本"),
+        (None, "é日本"),
+    ],
+)
+def test_encodable_escapes_only_what_the_encoding_cannot_write(encoding, expected):
+    assert encodable("é日本", encoding) == expected

@@ -15,7 +15,9 @@ shown lives here and is layout-free:
   sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
   pairs the detailed view shows, dropping empty and unknown values.
-* :func:`printable` makes plan-derived text safe to write to a terminal.
+* :func:`printable` makes plan-derived text safe to write to a terminal,
+  :func:`encodable` escapes what an output encoding cannot write, and
+  :func:`display_width` measures text in terminal columns.
 
 Everything here reads the masked model only, so nothing it returns can
 hold a secret the model did not already mask.
@@ -116,6 +118,56 @@ _SHORT_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 # Control, format (the bidi overrides, zero-width joiners) and surrogate.
 _ESCAPED_CATEGORIES = {"Cc", "Cf", "Cs"}
+
+
+def encodable(text: str, encoding: str | None) -> str:
+    """``text`` with every character ``encoding`` cannot write escaped.
+
+    The escapes are the ones the writer's ``backslashreplace`` would make
+    (``\\xe9``, ``\\u65e5``), made before layout so that widths count the
+    escaped text. None leaves ``text`` alone.
+    """
+    if encoding is None:
+        return text
+
+    return text.encode(encoding, "backslashreplace").decode(encoding)
+
+
+def _char_width(char: str) -> int:
+    if unicodedata.combining(char) or unicodedata.category(char) in ("Mn", "Me"):
+        return 0
+
+    if unicodedata.east_asian_width(char) in ("W", "F"):
+        return 2
+
+    return 1
+
+
+def display_width(text: str) -> int:
+    """The terminal columns ``text`` takes.
+
+    Wide and full-width characters (CJK, most emoji) take two, combining
+    marks none, and every other character one.
+    """
+    return sum(_char_width(char) for char in text)
+
+
+def cut(text: str, width: int) -> tuple[str, str]:
+    """``text`` split after the most characters that fit ``width`` columns.
+
+    The head always takes at least one character, so a caller cutting in a
+    loop always gets through ``text``; a wide character alone in a column
+    narrower than it is the one case the head overruns ``width``.
+    """
+    used = 0
+
+    for i, char in enumerate(text):
+        used += _char_width(char)
+
+        if used > width and i:
+            return text[:i], text[i:]
+
+    return text, ""
 
 
 def quoted(text: str) -> str:

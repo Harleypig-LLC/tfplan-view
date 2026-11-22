@@ -23,12 +23,14 @@ from collections.abc import Sequence
 
 from tfplan_view.model import ConfigPlan
 from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
+from tfplan_view.style import visible_width as _visible
 from tfplan_view.summary import (
     Bucket,
     Entry,
     Group,
     GroupBy,
     PathNode,
+    encodable,
     group_configs,
     known_values,
     printable,
@@ -48,7 +50,6 @@ DEFAULT_WIDTH = 80
 # Where a bracket may break: after the separator between entries, between
 # an entry's attributes, or after its name's colon.
 _BREAK = re.compile(r"(?<=[,;:] )")
-_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 # A drawn node: its label, the bracket that follows it (or ""), its children.
 _Node = tuple[str, str, list["_Node"]]
@@ -61,13 +62,17 @@ def render_tree(
     detailed: bool,
     color: bool,
     ascii: bool = False,
-    width: int = DEFAULT_WIDTH,
+    width: int | None = DEFAULT_WIDTH,
+    encoding: str | None = None,
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
 
-    A bracket that would run past ``width`` columns wraps, its continuation
-    lines indented under the bracket. Nothing else wraps; an entry longer
-    than the room left stays whole.
+    A bracket that would run past ``width`` terminal columns wraps, its
+    continuation lines indented under the bracket, and so does the summary
+    line, after a ``;``. Nothing else wraps; an entry longer than the room
+    left stays whole. ``None`` wraps nothing. With ``encoding`` set, what
+    it cannot write is escaped (:func:`~tfplan_view.summary.encodable`)
+    before anything is measured.
     """
     style = Style(color)
     glyphs = ASCII_GLYPHS if ascii else UNICODE_GLYPHS
@@ -76,13 +81,13 @@ def render_tree(
 
     for top in group_configs(configs, group):
         label, _, children = _group_node(top, detailed, style)
-        lines.append(label)
-        _draw(children, "", glyphs, width, lines)
+        lines.append(encodable(label, encoding))
+        _draw(children, "", glyphs, width, encoding, lines)
 
     if lines:
         lines.append("")
 
-    lines.append(style.summary(summarize(configs)))
+    lines.append(style.summary(summarize(configs), width=width, encoding=encoding))
 
     return "\n".join(lines) + "\n"
 
@@ -91,33 +96,36 @@ def _draw(
     nodes: list[_Node],
     prefix: str,
     glyphs: tuple[str, ...],
-    width: int,
+    width: int | None,
+    encoding: str | None,
     out: list[str],
 ) -> None:
     branch, last_branch, cont, last_cont = glyphs
 
     for i, (label, bracket, children) in enumerate(nodes):
+        # Escape codes are ASCII, so escaping a styled label leaves its
+        # colour intact.
+        label, bracket = encodable(label, encoding), encodable(bracket, encoding)
         last = i == len(nodes) - 1
         below = prefix + (last_cont if last else cont)
         head = prefix + (last_branch if last else branch) + label
 
         if bracket:
             head += GAP
-            indent = below + " " * (_visible(head) - len(below) + 1)
+            indent = below + " " * (_visible(head) - _visible(below) + 1)
             out.extend(_wrap(head, bracket, indent, width))
 
         else:
             out.append(head)
 
-        _draw(children, below, glyphs, width, out)
+        _draw(children, below, glyphs, width, encoding, out)
 
 
-def _visible(text: str) -> int:
-    return len(_ESCAPE.sub("", text))
-
-
-def _wrap(head: str, bracket: str, indent: str, width: int) -> list[str]:
+def _wrap(head: str, bracket: str, indent: str, width: int | None) -> list[str]:
     """``head + bracket`` broken at separators to fit ``width``."""
+    if width is None:
+        return [(head + bracket).rstrip()]
+
     lines: list[str] = []
     line = head
 

@@ -29,6 +29,9 @@ from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.summary import (
     GroupBy,
     Row,
+    cut,
+    display_width,
+    encodable,
     known_values,
     summarize,
     table_rows,
@@ -47,7 +50,7 @@ MIN_COLUMN = 10
 
 # A first pass narrows no column below its longest unbreakable piece, so a
 # word is cut only when the table cannot fit any other way; a piece longer
-# than this does not hold its column that wide.
+# than this does not hold its column that wide, except in the detail.
 MAX_PIECE = 30
 
 VALUE_INDENT = "  "
@@ -100,13 +103,17 @@ def render_table(
     color: bool,
     ascii: bool = False,
     width: int | None = None,
+    encoding: str | None = None,
 ) -> str:
     """The table for ``configs`` and the summary line, newline-terminated.
 
     With ``width`` set, columns narrow to fit it and their cells wrap onto
     continuation rows whose config cell is empty; with ``None`` nothing
     wraps and every change is one line. A table that cannot fit even with
-    every column at :data:`MIN_COLUMN` runs past ``width``.
+    every column at :data:`MIN_COLUMN` runs past ``width``. Widths are
+    terminal columns. With ``encoding`` set, what it cannot write is
+    escaped (:func:`~tfplan_view.summary.encodable`) before anything is
+    measured.
     """
     style = Style(color)
     glyphs = ASCII_TABLE if ascii else UNICODE_TABLE
@@ -115,15 +122,15 @@ def render_table(
     lines: list[str] = []
 
     if rows:
-        lines.extend(_table(rows, detailed, style, glyphs, width))
+        lines.extend(_table(rows, detailed, style, glyphs, width, encoding))
         lines.append("")
 
-    lines.append(style.summary(summarize(configs)))
+    lines.append(style.summary(summarize(configs), width=width, encoding=encoding))
 
     return "\n".join(lines) + "\n"
 
 
-def _cells(row: Row) -> tuple[str, ...]:
+def _cells(row: Row, encoding: str | None) -> tuple[str, ...]:
     if row.status == "failed":
         action = "FAILED"
 
@@ -139,7 +146,9 @@ def _cells(row: Row) -> tuple[str, ...]:
     if row.flags:
         detail = f"({', '.join(row.flags)}) {detail}".rstrip()
 
-    return (row.config, action, row.type, row.address, detail)
+    cells = (row.config, action, row.type, row.address, detail)
+
+    return tuple(encodable(cell, encoding) for cell in cells)
 
 
 def _action_code(row: Row) -> str | None:
@@ -152,14 +161,15 @@ def _action_code(row: Row) -> str | None:
     return None
 
 
-def _values(row: Row) -> list[str]:
+def _values(row: Row, encoding: str | None) -> list[str]:
     if row.item is None:
         return []
 
     pairs = known_values(row.item.after, row.item.after_unknown)
 
     return [
-        VALUE_INDENT + (f"{path} = {value_text(v)}" if path else value_text(v))
+        VALUE_INDENT
+        + encodable(f"{path} = {value_text(v)}" if path else value_text(v), encoding)
         for path, v in pairs
     ]
 
@@ -170,9 +180,10 @@ def _table(
     style: Style,
     glyphs: Glyphs,
     width: int | None,
+    encoding: str | None,
 ) -> list[str]:
-    cells = [_cells(row) for row in rows]
-    values = [_values(row) if detailed else [] for row in rows]
+    cells = [_cells(row, encoding) for row in rows]
+    values = [_values(row, encoding) if detailed else [] for row in rows]
 
     widths = _widths(cells, width)
     widths = _fit_values(widths, values, width)
@@ -195,7 +206,7 @@ def _table(
 
         for text in row_values:
             for piece in _wrap_value(text, span if width else None):
-                pad = " " * (span - len(piece))
+                pad = " " * (span - display_width(piece))
                 out.append(f"{glyphs.vertical} {piece}{pad} {glyphs.vertical}")
 
     last = "span" if values and values[-1] else "cols"
@@ -238,7 +249,7 @@ def _row_lines(
 def _line(cells, widths, glyphs: Glyphs, paint) -> str:
     bar = glyphs.vertical
     parts = [
-        paint(i, text) + " " * (w - len(text))
+        paint(i, text) + " " * (w - display_width(text))
         for i, (text, w) in enumerate(zip(cells, widths, strict=True))
     ]
 
@@ -283,7 +294,7 @@ def _widths(cells: Sequence[tuple[str, ...]], width: int | None) -> list[int]:
     longest unbreakable piece and then down to :data:`MIN_COLUMN`.
     """
     natural = [
-        max([len(header)] + [len(row[i]) for row in cells])
+        max([len(header)] + [display_width(row[i]) for row in cells])
         for i, header in enumerate(HEADERS)
     ]
 
@@ -291,9 +302,15 @@ def _widths(cells: Sequence[tuple[str, ...]], width: int | None) -> list[int]:
         return natural
 
     pieces = [
-        max([MIN_COLUMN] + [_longest_piece(row[i]) for row in cells])
+        max([MIN_COLUMN] + [_longest_piece(row[i], MAX_PIECE) for row in cells])
         for i in range(len(HEADERS))
     ]
+
+    # An attribute name is not capped: the detail cuts no word, however
+    # long, while another column can still give way.
+    pieces[_DETAIL] = max(
+        [MIN_COLUMN] + [_longest_piece(row[_DETAIL], None) for row in cells]
+    )
     floors = (pieces, [MIN_COLUMN] * len(HEADERS))
 
     detail_only = _narrow(natural, width, (pieces,), (_DETAIL,))
@@ -327,15 +344,19 @@ def _narrow(
     return widths
 
 
-def _longest_piece(text: str) -> int:
-    return min(max((len(p.rstrip()) for p in _pieces(text)), default=0), MAX_PIECE)
+def _longest_piece(text: str, cap: int | None) -> int:
+    longest = max((display_width(p.rstrip()) for p in _pieces(text)), default=0)
+
+    return longest if cap is None else min(longest, cap)
 
 
 def _fit_values(
     widths: list[int], values: Sequence[list[str]], width: int | None
 ) -> list[int]:
     """Widen the last column so value lines fit, as far as ``width`` allows."""
-    longest = max((len(text) for lines in values for text in lines), default=0)
+    longest = max(
+        (display_width(text) for lines in values for text in lines), default=0
+    )
     need = longest - _inner(widths)
 
     if width is not None:
@@ -351,24 +372,41 @@ def _pieces(text: str) -> list[str]:
     """``text`` split after each space, and after each dot between parts.
 
     A dot inside an index (``["b.example"]``) is part of a key, so it is no
-    break; a quote opens and closes a key, and an escaped one does neither.
+    break; a quote opens and closes a key. ``text`` is
+    :func:`~tfplan_view.summary.printable` output, which doubles every
+    backslash, so the address's own escape (``\\"`` in a key) arrives as a
+    pair and escapes the character after it; a lone backslash is one of
+    printable's escapes (``\\n``, ``\\x9b``), and escapes only itself.
     """
     pieces: list[str] = []
     start = depth = 0
     quoted = escaped = False
+    i = 0
 
-    for i, char in enumerate(text):
+    while i < len(text):
+        char = text[i]
+
         if escaped:
+            # An escaped backslash is itself a doubled pair.
             escaped = False
 
-        elif char == "\\":
+            if text.startswith("\\\\", i):
+                i += 1
+
+        elif text.startswith("\\\\", i):
+            # One backslash of the address's own: it escapes what follows.
             escaped = True
+            i += 1
+
+        elif char == "\\":
+            # One of printable's escapes; what follows is its letter.
+            i += 1
 
         elif char == '"':
             quoted = not quoted
 
         elif quoted:
-            continue
+            pass
 
         elif char == "[":
             depth += 1
@@ -379,6 +417,8 @@ def _pieces(text: str) -> list[str]:
         elif char == " " or (char == "." and not depth):
             pieces.append(text[start : i + 1])
             start = i + 1
+
+        i += 1
 
     if start < len(text):
         pieces.append(text[start:])
@@ -391,22 +431,22 @@ def _wrap(text: str, width: int) -> list[str]:
 
     A piece longer than ``width`` with no break in it is cut.
     """
-    if len(text) <= width:
+    if display_width(text) <= width:
         return [text]
 
     lines: list[str] = []
     line = ""
 
     for piece in _pieces(text):
-        while len(piece.rstrip()) > width:
+        while display_width(piece.rstrip()) > width:
             if line:
                 lines.append(line.rstrip())
                 line = ""
 
-            lines.append(piece[:width])
-            piece = piece[width:]
+            head, piece = cut(piece, width)
+            lines.append(head)
 
-        if line and len(line + piece.rstrip()) > width:
+        if line and display_width(line + piece.rstrip()) > width:
             lines.append(line.rstrip())
             line = ""
 
@@ -424,15 +464,15 @@ def _wrap_value(text: str, width: int | None) -> list[str]:
     Values are opaque (a hash, a quoted string), so they are cut at the
     width rather than at a character that might be part of the value.
     """
-    if width is None or len(text) <= width:
+    if width is None or display_width(text) <= width:
         return [text]
 
     room = max(width - len(VALUE_CONTINUATION), 1)
-    lines = [text[:width]]
-    rest = text[width:]
+    head, rest = cut(text, width)
+    lines = [head]
 
     while rest:
-        lines.append(VALUE_CONTINUATION + rest[:room])
-        rest = rest[room:]
+        head, rest = cut(rest, room)
+        lines.append(VALUE_CONTINUATION + head)
 
     return lines

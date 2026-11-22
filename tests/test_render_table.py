@@ -12,14 +12,16 @@ from tests.test_render_tree import (
     SNAPSHOTS,
     TOOLS,
     UPDATE,
+    columns,
     configs_for,
     every_case,
     load,
+    summary_text,
 )
 from tfplan_view.model import MASKED, Action, Address, Change, ConfigPlan
-from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
+from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, _pieces, render_table
 from tfplan_view.render_tree import render_tree
-from tfplan_view.summary import ACTION_ORDER, GroupBy
+from tfplan_view.summary import ACTION_ORDER, GroupBy, printable
 
 TABLE_SNAPSHOTS = SNAPSHOTS / "table"
 
@@ -34,9 +36,16 @@ def render(
     color=False,
     ascii=False,
     width: int | None = WIDTH,
+    encoding: str | None = None,
 ):
     return render_table(
-        configs, group=group, detailed=detailed, color=color, ascii=ascii, width=width
+        configs,
+        group=group,
+        detailed=detailed,
+        color=color,
+        ascii=ascii,
+        width=width,
+        encoding=encoding,
     )
 
 
@@ -100,7 +109,8 @@ def test_summary_line_is_the_trees(name, group, detailed):
     tree = render_tree(configs, group=group, detailed=detailed, color=True)
     table = render(configs, group, detailed, color=True)
 
-    assert table.splitlines()[-1] == tree.splitlines()[-1]
+    # Both wrap it the same way, at the same width.
+    assert table.split("\n\n")[-1] == tree.split("\n\n")[-1]
 
 
 def test_only_a_failed_config_renders_no_table():
@@ -391,3 +401,89 @@ def test_a_dot_inside_an_index_never_ends_a_line(width):
     # Positive control: at these widths some address does wrap.
     assert "module." in addresses or any(a.endswith("].") for a in addresses)
     assert not any(a.endswith(('["b.', '["a.')) for a in addresses)
+
+
+# --- terminal columns, and what the stream cannot encode -------------------
+
+
+def _one(address: str, *, config="c", changed=(), flags=None) -> ConfigPlan:
+    item = _change(
+        action=Action.REPLACE if flags else Action.CREATE,
+        actions=("delete", "create") if flags else ("create",),
+        address=Address(
+            module=(), mode="managed", type="t", name="n", index=None, full=address
+        ),
+        changed=changed,
+    )
+
+    return ConfigPlan(name=config, failed=False, changes=(item,))
+
+
+@pytest.mark.parametrize("width", [50, 80, None])
+def test_a_wide_key_keeps_the_borders_aligned(width):
+    config = _one('module.m["日本"].t.日本日本日本日本日本日本', config="日本")
+    lines = table_lines(render([config], detailed=True, width=width))
+
+    # Positive control: the wide text really is in the table.
+    assert any("日本" in line for line in lines)
+    assert len({columns(line) for line in lines}) == 1
+
+    if width is not None:
+        assert columns(lines[0]) <= width
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_unencodable_text_is_escaped_before_layout(encoding):
+    config = _one('t.n["é日本"]', config="é日本")
+    output = render([config], ascii=True, encoding=encoding)
+    lines = table_lines(output)
+
+    # Nothing is left for the writer to escape after the padding was set.
+    output.encode(encoding)
+    assert "\\u65e5\\u672c" in output
+    assert ("é" in output) == (encoding == "cp1252")
+    assert len({columns(line) for line in lines}) == 1
+
+
+def test_a_quoted_key_holding_a_quote_and_a_dot_is_one_piece():
+    # Terraform writes the key a"b.c as "a\"b.c"; printable doubles the
+    # backslash.
+    address = printable('module.m["a\\"b.c"].t.n')
+
+    assert _pieces(address) == ["module.", 'm["a\\\\"b.c"].', "t.", "n"]
+    assert _pieces(printable('m["a\\\\"].t')) == ['m["a\\\\\\\\"].', "t"]
+
+
+def test_a_quoted_key_holding_a_quote_and_a_dot_never_breaks_inside():
+    config = _one('module.m["a\\"b.c"].module.long_module_name.t.resource_name')
+    lines = table_lines(render([config], width=50))
+    addresses = [line.split("│")[4].strip() for line in lines[3:-1]]
+
+    assert len(addresses) > 1
+    assert 'm["a\\\\"b.c"].' in addresses or any(
+        'm["a\\\\"b.c"]' in a for a in addresses
+    )
+    assert not any(a.endswith(('["a\\\\"b.', '["a\\\\"b')) for a in addresses)
+
+
+def test_a_long_attribute_name_is_not_cut_while_the_address_can_wrap():
+    name = "x" * 40
+    config = _one(
+        "module.aaaa.module.bbbb.module.cccc.t.n", changed=(name,), flags=True
+    )
+    lines = table_lines(render([config], width=100))
+    detail = [line.split("│")[5].strip() for line in lines[3:-1]]
+
+    assert any(name in cell for cell in detail)
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_the_summary_wraps_to_the_width_and_loses_nothing(group):
+    configs = every_case("plans")
+    wrapped = render(configs, group, width=WIDTH)
+    whole = render(configs, group, width=None)
+    block = wrapped.split("\n\n")[-1].splitlines()
+
+    assert len(block) > 1
+    assert all(columns(line) <= WIDTH for line in block)
+    assert summary_text(wrapped) == whole.splitlines()[-1]
