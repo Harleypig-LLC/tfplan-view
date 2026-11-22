@@ -13,10 +13,9 @@ binary (zip) file `terraform plan -out=tfplan` writes; convert one first
 with `terraform show -json tfplan > tfplan.json`. Support for saved plan
 files is tracked in #13.
 
-**Status:** the tree (`--format tree`) and the table (`--format table`)
-are in place, compact and `--detailed`, in both groupings. The
-interactive interface (`--interactive`, #8) is not built yet; asking for
-it exits 2 saying so.
+**Status:** the tree (`--format tree`), the table (`--format table`) and
+the interactive interface (`--interactive`) are in place, compact and
+`--detailed`, in both groupings.
 
 ## Install
 
@@ -41,7 +40,8 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--no-color] [--ascii] [--no-wrap] SOURCE...
+            [--interactive] [--no-color] [--ascii]
+            [--no-wrap | --width N] SOURCE...
 ```
 
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
@@ -49,11 +49,21 @@ coloured only on a terminal, never with `--no-color` or a non-empty
 `NO_COLOR`. `--ascii` draws the tree or the table with ASCII instead of
 box-drawing characters, and so does a stdout whose encoding cannot write
 them; any other character it cannot encode is written as a backslash
-escape. Output wraps to the terminal's width (80 columns when stdout is
-not a terminal): a tree's bracket list continues under the bracket, and a
-table's cells continue on the lines below their row. `--no-wrap` turns
-wrapping off. Output cut short by its reader (`| head`) ends quietly,
-exit 0.
+escape, before the output is laid out, so the borders and wrapping
+count the escape. On a terminal, output wraps to its width, counted in
+the columns each character takes (two for CJK and most emoji): a tree's
+bracket list continues under the bracket, a table's cells continue on the
+lines below their row, and the summary line breaks after a `;`. Output
+that is not a terminal is never wrapped, like `ls`, so a `grep` never
+misses a wrapped address. `--no-wrap` turns wrapping off on a terminal
+too, and `--width N` wraps to `N` columns whether or not stdout is a
+terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
+
+`--interactive` opens the same tree in a terminal interface, with keys to
+switch grouping and detail; see [`docs/interactive.md`](docs/interactive.md).
+It shows the tree only, so `--interactive --format table` is a usage
+error. Without the `tui` extra it exits 2 and names the command that
+installs it. The plans are read first, so unreadable input still exits 1.
 
 | `SOURCE` | Meaning |
 |----------|---------|
@@ -85,7 +95,8 @@ Exit 1 covers a missing or unreadable file, a saved plan file, a file that
 is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
 `DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
 malformed `SOURCE`, an unknown option or value, a config name given
-twice, and an output that is not built yet (`--interactive`).
+twice, `--interactive` with `--format table`, and `--interactive`
+without the `tui` extra.
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:
@@ -108,8 +119,9 @@ tfplan-view "$tmp"
 `--format table` puts one change on each row, under the columns
 `CONFIG`, `ACTION`, `TYPE`, `ADDRESS` and `DETAIL`, followed by the
 same summary line as the tree. Three plans from the test fixtures and a
-config that failed to plan (`tfplan-view --format table f=forget_import.json
-s=sensitive.json quiet=no_changes.json broken=!`):
+config that failed to plan, at 80 columns (`tfplan-view --format table
+--width 80 f=forget_import.json s=sensitive.json quiet=no_changes.json
+broken=!`):
 
 ```text
 ┌────────┬─────────┬────────────────┬─────────────────────────────┬────────────┐
@@ -137,7 +149,9 @@ s=sensitive.json quiet=no_changes.json broken=!`):
 │ broken │ FAILED  │                │                             │            │
 └────────┴─────────┴────────────────┴─────────────────────────────┴────────────┘
 
-Summary: 1 failed (broken); 2 with changes (+1 ~3 -/+1 -1 import=1 forget=1 outputs=1); 1 clean (quiet)
+Summary: 1 failed (broken);
+         2 with changes (+1 ~3 -/+1 -1 import=1 forget=1 outputs=1);
+         1 clean (quiet)
 ```
 
 `ADDRESS` is the full address, as `terraform state show` takes it; an
@@ -150,17 +164,18 @@ an index by number. Configs keep the order they were given in, and actions
 the tree's order. A failed or clean config is a row of its own under
 `--group config`, and only in the summary line under `--group action`.
 
-When the table is wider than the terminal, `DETAIL` narrows first, as far
-as it can without cutting a word, so the address stays on one line. If
+When the table is wider than the width it wraps to, `DETAIL` narrows
+first, as far as it can without cutting a word, so the address stays on
+one line. If
 that is not enough, the widest column narrows a column at a time: a cell
 breaks after a space, or after a dot between an address's parts but never
 inside an index, and a word is cut only when nothing else fits.
 
-So each change is one line for `grep`, `awk` or `cut`, pass
-`--no-wrap`:
+Piped into `grep`, `awk` or `cut`, nothing wraps, so each change is one
+line:
 
 ```sh
-tfplan-view --format table --no-wrap m=modules.json | grep disks
+tfplan-view --format table m=modules.json | grep disks
 ```
 
 ```text
@@ -172,7 +187,7 @@ tfplan-view --format table --no-wrap m=modules.json | grep disks
 `path = value` to a line across the table's full width, with a rule
 between changes. Values are left out and masked exactly as in the tree
 (*What it shows*, below). The first lines of
-`tfplan-view --format table --detailed s=sensitive.json`:
+`tfplan-view --format table --width 80 --detailed s=sensitive.json`:
 
 ```text
 ┌────────┬────────┬────────────────┬──────────────────────────┬───────────────┐
@@ -195,8 +210,8 @@ indented.
 ## What it shows
 
 Three plans from the test fixtures and a config that failed to plan
-(`tfplan-view m=modules.json s=sensitive.json quiet=no_changes.json
-broken=!`):
+(`tfplan-view --width 80 m=modules.json s=sensitive.json
+quiet=no_changes.json broken=!`):
 
 ```text
 m  +5 ~1 -1
