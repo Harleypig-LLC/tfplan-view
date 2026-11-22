@@ -47,19 +47,19 @@ tfplan-view [--format tree|table] [--group config|action] [--detailed]
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
 coloured only on a terminal, never with `--no-color` or a non-empty
 `NO_COLOR`. `--ascii` draws the tree or the table with ASCII instead of
-box-drawing characters, and the tree's `→` and `×` as `->` and `x`; so
-does a stdout whose encoding cannot write the box-drawing characters. Any
-other character it cannot encode is written as a backslash
-escape, before the output is laid out, so the borders and wrapping
-count the escape. On a terminal, output wraps to its width, counted in
-the columns each character takes (two for CJK and most emoji): a tree
-node's parenthesised part breaks at its commas and continues under its
-opening parenthesis, a table's cells continue on the
-lines below their row, and the summary line breaks after a `;`. A tree's
-names and values never wrap. Output that is not a terminal is never wrapped, like `ls`, so a `grep` never
-misses a wrapped address. `--no-wrap` turns wrapping off on a terminal
-too, and `--width N` wraps to `N` columns whether or not stdout is a
-terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
+box-drawing characters, and the tree's `→` and `×` as `->` and `x`; so does a
+stdout whose encoding cannot write the box-drawing characters. Any other
+character it cannot encode is written as a backslash escape, before the output
+is laid out, so the borders and wrapping count the escape. On a terminal,
+output wraps to its width, counted in the columns each character takes (two
+for CJK and most emoji): a tree node's parenthesised part breaks at its commas
+and continues under its opening parenthesis, a table's cells continue on the
+lines below their row, and the summary line breaks after a `;`. A tree's names
+and values never wrap. Output that is not a terminal is never wrapped, like
+`ls`, so a `grep` never misses a wrapped address. `--no-wrap` turns wrapping
+off on a terminal too, and `--width N` wraps to `N` columns whether or not
+stdout is a terminal. Output cut short by its reader (`| head`) ends quietly,
+exit 0.
 
 `--outputs` shows output changes in the tree, under an `outputs` node.
 Without it the tree leaves them out, and counts them: the config line and
@@ -82,7 +82,7 @@ was found; see [What is masked](#what-is-masked). It follows the printed
 output, so `--interactive --explain-masking` is a usage error.
 
 | `SOURCE` | Meaning |
-|----------|---------|
+| --- | --- |
 | `NAME=PATH` | plan JSON from `terraform show -json` (or `tofu show -json`) |
 | `NAME=!` | that config failed to plan: rendered as failed, never as `no change` |
 | `DIR` | each `DIR/<name>.json` is a plan; `DIR/<name>.failed` marks a failure |
@@ -102,7 +102,7 @@ directory. Only the first `=` splits, so `NAME=a=b.json` reads the file
 config name may appear only once across all sources.
 
 | Exit | Meaning |
-|------|---------|
+| --- | --- |
 | 0 | rendered |
 | 1 | unreadable or invalid input |
 | 2 | usage error |
@@ -252,10 +252,11 @@ Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1);
          1 no change (quiet)
 ```
 
-Configs with changes come first, in the order they were given; the failed
-and no-change ones follow together, by name. Each config line carries its
-counts: `+` create, `~` update, `-/+` replace, `-` delete, then `move=`,
-`import=`, `forget=`, `other=` and `outputs=`, leaving out zeros. Under it is the object its addresses make:
+Configs with changes come first, in the order they were given; the failed and
+no-change ones follow together, by name. Each config line carries its counts:
+`+` create, `~` update, `-/+` replace, `-` delete, then `move=`, `import=`,
+`forget=`, `other=` and `outputs=`, leaving out zeros. Under it is the object
+its addresses make:
 
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
@@ -439,7 +440,7 @@ or `DIR/<name>.failed`, or a plan whose `errored` is true), **no change**
 no change.
 
 | Action | From the plan's `actions` |
-|--------|---------------------------|
+| --- | --- |
 | `create` | `["create"]` |
 | `update` | `["update"]` |
 | `delete` | `["delete"]` |
