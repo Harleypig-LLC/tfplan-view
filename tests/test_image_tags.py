@@ -9,9 +9,15 @@ import pytest
 SCRIPT = Path(__file__).resolve().parent.parent / ".github" / "scripts" / "image-tags"
 
 
-def run(tag: str, version: str) -> subprocess.CompletedProcess[str]:
+def run(
+    tag: str, version: str, existing: list[str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(SCRIPT), tag, version], capture_output=True, text=True, check=False
+        [str(SCRIPT), tag, version],
+        input="".join(f"{t}\n" for t in existing or []),
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -49,3 +55,27 @@ def test_refuses(tag: str, version: str) -> None:
     result = run(tag, version)
     assert result.returncode == 1
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("tag", "version", "existing", "tags"),
+    [
+        # The tag being published is in the list; it is still the highest.
+        ("v0.2.0", "0.2.0", ["v0.1.0", "v0.2.0"], ["0.2.0", "latest"]),
+        # A backport after a higher release does not move latest.
+        ("v0.1.1", "0.1.1", ["v0.1.0", "v0.2.0", "v0.1.1"], ["0.1.1"]),
+        # Compared as versions, not as text: 0.10.0 is above 0.9.0.
+        ("v0.10.0", "0.10.0", ["v0.9.0"], ["0.10.0", "latest"]),
+        ("v0.9.1", "0.9.1", ["v0.10.0"], ["0.9.1"]),
+        # Pre-release and other tags are not stable releases to beat.
+        ("v0.2.0", "0.2.0", ["v0.3.0-rc1", "v9-junk", "x1.0.0"], ["0.2.0", "latest"]),
+        # A pre-release never moves latest, whatever else exists.
+        ("v0.3.0-rc1", "0.3.0rc1", ["v0.2.0"], ["0.3.0-rc1"]),
+    ],
+)
+def test_latest_never_moves_back(
+    tag: str, version: str, existing: list[str], tags: list[str]
+) -> None:
+    result = run(tag, version, existing)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == tags
