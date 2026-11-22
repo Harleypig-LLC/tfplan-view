@@ -24,12 +24,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from tfplan_view.model import MASK, Action, Change, ConfigPlan, OutputChange
+from tfplan_view.model import Action, Change, ConfigPlan, Masked, OutputChange
 
 GroupBy = Literal["config", "action"]
 
@@ -60,8 +61,8 @@ SUMMARY_PREFIX = "Summary: "
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 
-# A module key shown bare: anything else is JSON-quoted, so a key holding a
-# space, a bracket or a quote cannot be mistaken for structure.
+# A module key shown bare: anything else is quoted, so a key holding a space,
+# a bracket or a quote cannot be mistaken for structure.
 _BARE_KEY = re.compile(r"[A-Za-z0-9_.:@/-]+")
 
 
@@ -73,24 +74,51 @@ class _Frozen(BaseModel):
 
 
 def printable(text: str) -> str:
-    """``text`` with every control or format character escaped.
+    """``text`` with every control, format and surrogate character escaped.
 
     Plan values, keys and addresses are arbitrary strings; written raw, a
     newline would forge a tree line and an escape sequence would drive the
-    terminal. C1 controls (``\\x9b`` is a CSI on some terminals) and
-    bidirectional overrides are escaped along with the C0 ones.
+    terminal. That covers C0 and C1 controls (``\\x9b`` is a CSI on some
+    terminals), bidirectional overrides and lone surrogates. A backslash is
+    doubled, so an escape in the output always means one was made here.
+    Private-use and unassigned characters are left alone: they are inert.
     """
     out = []
 
     for char in text:
-        if unicodedata.category(char)[0] == "C":
+        if char == "\\":
+            out.append("\\\\")
+
+        elif char in _SHORT_ESCAPES:
+            out.append(_SHORT_ESCAPES[char])
+
+        elif unicodedata.category(char) in _ESCAPED_CATEGORIES:
             code = ord(char)
-            out.append(f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}")
+
+            if code < 0x100:
+                out.append(f"\\x{code:02x}")
+
+            elif code < 0x10000:
+                out.append(f"\\u{code:04x}")
+
+            else:
+                out.append(f"\\U{code:08x}")
 
         else:
             out.append(char)
 
     return "".join(out)
+
+
+_SHORT_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+# Control, format (the bidi overrides, zero-width joiners) and surrogate.
+_ESCAPED_CATEGORIES = {"Cc", "Cf", "Cs"}
+
+
+def quoted(text: str) -> str:
+    """``text`` in double quotes, :func:`printable`, with ``"`` escaped."""
+    return '"' + printable(text).replace('"', '\\"') + '"'
 
 
 # --- counts and the summary line -------------------------------------------
@@ -276,7 +304,7 @@ def _index_text(index: str | int | None) -> str:
     if isinstance(index, int):
         return f"[{index}]"
 
-    return f"[{json.dumps(index, ensure_ascii=False)}]"
+    return f"[{quoted(index)}]"
 
 
 def _sort_key(value: str | int | None) -> tuple[int, Any]:
@@ -302,12 +330,12 @@ def _entries(
         ),
     )
 
-    names = [c.address.name + _index_text(c.address.index) for c in ordered]
-    clashes = {name for name in names if names.count(name) > 1}
+    names = [printable(c.address.name) + _index_text(c.address.index) for c in ordered]
+    counts = Counter(names)
 
     entries = [
         Entry(
-            name=printable(f"{c.address.type}.{name}" if name in clashes else name),
+            name=f"{printable(c.address.type)}.{name}" if counts[name] > 1 else name,
             flags=change_flags(c),
             changed=tuple(printable(attr) for attr in c.changed),
             item=c,
@@ -338,7 +366,7 @@ def _key_label(key: str | int) -> str:
     if _BARE_KEY.fullmatch(key):
         return key
 
-    return json.dumps(key, ensure_ascii=False)
+    return quoted(key)
 
 
 def _segments(change: Change) -> tuple[str, ...]:
@@ -349,7 +377,7 @@ def _segments(change: Change) -> tuple[str, ...]:
         segments.append(printable(name))
 
         if key is not None:
-            segments.append(printable(_key_label(key)))
+            segments.append(_key_label(key))
 
     return tuple(segments)
 
@@ -494,10 +522,15 @@ def _is_empty(value: Any) -> bool:
 
 
 def _path_key(key: str) -> str:
+    # A key the model masked is shown bare, so it never reads like a plan key
+    # that spells the same text, which is always quoted.
+    if isinstance(key, Masked):
+        return f"[{key}]"
+
     if _IDENT.fullmatch(key):
         return f".{key}"
 
-    return f"[{json.dumps(key, ensure_ascii=False)}]"
+    return f"[{quoted(key)}]"
 
 
 def _walk(path: str, value: Any, unknown: Any) -> Iterator[tuple[str, JsonValue]]:
@@ -539,8 +572,15 @@ def known_values(
 
 
 def value_text(value: JsonValue) -> str:
-    """A scalar as the detailed view shows it; a masked one is bare."""
-    if value == MASK:
-        return MASK
+    """A scalar as the detailed view shows it.
 
-    return printable(json.dumps(value, ensure_ascii=False))
+    A masked value is bare ``(sensitive)``; every plan string is quoted, so
+    a plan that holds the text ``(sensitive)`` shows ``"(sensitive)"``.
+    """
+    if isinstance(value, Masked):
+        return value
+
+    if isinstance(value, str):
+        return quoted(value)
+
+    return json.dumps(value)

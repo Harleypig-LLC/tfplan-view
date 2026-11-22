@@ -1,13 +1,16 @@
+import unicodedata
 from pathlib import Path
 
 import pytest
 
 from tfplan_view.model import (
     MASK,
+    MASKED,
     Action,
     Address,
     Change,
     ConfigPlan,
+    Masked,
     OutputChange,
     load_config,
 )
@@ -325,9 +328,10 @@ def test_odd_keys_are_quoted_in_paths():
 
 
 def test_value_text_shows_a_mask_bare_and_everything_else_as_json():
-    assert value_text(MASK) == "(sensitive)"
+    assert value_text(MASKED) == "(sensitive)"
     assert value_text("v") == '"v"'
     assert value_text("line\nbreak") == '"line\\nbreak"'
+    assert value_text('say "hi" \\') == '"say \\"hi\\" \\\\"'
     assert value_text(True) == "true"
     assert value_text(1.5) == "1.5"
 
@@ -339,7 +343,14 @@ def test_value_text_shows_a_mask_bare_and_everything_else_as_json():
     ("text", "expected"),
     [
         ("plain.example", "plain.example"),
-        ("a\nb", "a\\x0ab"),
+        ("a\nb", "a\\nb"),
+        ("tab\there\r", "tab\\there\\r"),
+        ("back\\slash", "back\\\\slash"),
+        ("\U0001d400 math", "\U0001d400 math"),
+        ("tag\U000e0041", "tag\\U000e0041"),
+        ("lone\ud800", "lone\\ud800"),
+        ("private\ue000", "private\ue000"),
+        ("unassigned\U000e0080", "unassigned\U000e0080"),
         ("\x1b[31mred", "\\x1b[31mred"),
         ("csi\x9b", "csi\\x9b"),
         ("rtl‮override", "rtl\\u202eoverride"),
@@ -353,3 +364,69 @@ def test_printable_escapes_control_and_format_characters(text, expected):
 def test_value_text_escapes_what_json_leaves_raw():
     # json.dumps(ensure_ascii=False) keeps C1 controls and DEL as they are.
     assert value_text("a\x9bb\x7f") == '"a\\x9bb\\x7f"'
+
+
+# --- a masked value is not a plan string that spells the same --------------
+
+
+def test_a_real_sensitive_string_is_quoted_and_a_masked_one_bare():
+    assert value_text("(sensitive)") == '"(sensitive)"'
+    assert value_text(MASKED) == "(sensitive)"
+
+    # Masking is unchanged: the marker still equals and dumps as its text.
+    assert MASKED == MASK
+    assert isinstance(MASKED, Masked)
+
+
+def test_known_values_keep_masked_values_and_keys_apart_from_real_ones():
+    after = {
+        "real": "(sensitive)",
+        "masked": MASKED,
+        # Equal as strings, so one map cannot hold both; two maps can.
+        "m": {Masked(f"{MASK}#1"): "v"},
+        "n": {f"{MASK}#1": "w"},
+    }
+
+    texts = [(path, value_text(value)) for path, value in known_values(after, {})]
+
+    assert texts == [
+        ("m[(sensitive)#1]", '"v"'),
+        ("masked", "(sensitive)"),
+        ('n["(sensitive)#1"]', '"w"'),
+        ("real", '"(sensitive)"'),
+    ]
+
+
+def test_the_marker_reaches_the_model_from_a_real_plan():
+    secret = fixture("sensitive")
+    in_map = next(c for c in secret.changes if c.address.name == "in_map")
+
+    assert isinstance(in_map.after["input"]["secret"], Masked)
+    assert not isinstance(in_map.after["input"]["plain"], Masked)
+
+
+# --- detailed paths are terminal-safe --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key", ["csi\x9b[2J", "rtl\u202eoverride", "nl\nforged", "esc\x1b]0;t\x07"]
+)
+def test_a_hostile_map_key_is_escaped_in_its_path(key):
+    [(path, _)] = known_values({"m": {key: "v"}}, {})
+
+    assert path == f"m[{quoted_key(key)}]"
+    assert not any(unicodedata.category(char) in {"Cc", "Cf"} for char in path), path
+
+
+def quoted_key(key: str) -> str:
+    return '"' + printable(key) + '"'
+
+
+# --- entry names -----------------------------------------------------------
+
+
+def test_many_entries_clash_check_is_by_count():
+    tree = address_tree([change(f"r{i % 500}", type_=f"t{i}") for i in range(1000)])
+
+    assert len(tree.entries) == 1000
+    assert all("." in e.name for e in tree.entries)

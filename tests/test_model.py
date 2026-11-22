@@ -9,6 +9,7 @@ from tfplan_view.model import (
     MASK,
     Action,
     ConfigPlan,
+    Masked,
     build_config,
     load_config,
     parse_module_path,
@@ -929,3 +930,68 @@ def test_a_dumped_model_validates_back_to_itself():
     config = built("sensitive")
 
     assert ConfigPlan.model_validate_json(config.model_dump_json()) == config
+
+
+# --- the Masked marker -----------------------------------------------------
+
+
+def _masked_and_plain(value):
+    """Every string leaf and map key equal to a mask's text, with its type."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key.startswith(MASK):
+                yield key
+
+            yield from _masked_and_plain(item)
+
+    elif isinstance(value, list):
+        for item in value:
+            yield from _masked_and_plain(item)
+
+    elif isinstance(value, str) and value == MASK:
+        yield value
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("case", CASES)
+def test_every_masked_value_carries_the_marker(case, tool):
+    config = built(case, tool)
+    found = [
+        leaf
+        for item in (*config.changes, *config.outputs)
+        for leaf in _masked_and_plain(item.after)
+    ]
+
+    # No fixture holds the text "(sensitive)" itself, so every hit is a mask.
+    assert all(isinstance(leaf, Masked) for leaf in found)
+
+    if case == "sensitive":
+        assert found
+
+
+def test_by_value_and_key_masks_carry_the_marker():
+    after = _after(
+        _synthetic(
+            {
+                "pw": "hunter22",
+                "copy": "hunter22",
+                "tags": {"hunter22": "v"},
+                "real": "(sensitive)",
+            },
+            {"pw": True},
+        )
+    )
+
+    assert isinstance(after["pw"], Masked)
+    assert isinstance(after["copy"], Masked)
+    assert all(isinstance(key, Masked) for key in after["tags"])
+    assert after["real"] == MASK
+    assert not isinstance(after["real"], Masked)
+
+
+def test_the_marker_survives_a_dump_as_plain_text():
+    config = built("sensitive")
+    dumped = json.loads(config.model_dump_json())
+
+    assert MASK in json.dumps(dumped)
+    assert config == built("sensitive")
