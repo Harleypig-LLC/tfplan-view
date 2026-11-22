@@ -21,10 +21,10 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from tfplan_view.model import Action, ConfigPlan
+from tfplan_view.model import ConfigPlan
+from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.summary import (
     Bucket,
-    Counts,
     Entry,
     Group,
     GroupBy,
@@ -50,44 +50,8 @@ DEFAULT_WIDTH = 80
 _BREAK = re.compile(r"(?<=[,;:] )")
 _ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
-_RESET = "\x1b[0m"
-_BOLD = "1"
-_DIM = "2"
-_RED_BOLD = "1;31"
-
-_ACTION_COLOURS = {
-    Action.CREATE: "32",
-    Action.UPDATE: "33",
-    Action.REPLACE: "35",
-    Action.DELETE: "31",
-    Action.MOVE: "36",
-    Action.IMPORT: "36",
-    Action.FORGET: "34",
-    Action.OTHER: "37",
-}
-
 # A drawn node: its label, the bracket that follows it (or ""), its children.
 _Node = tuple[str, str, list["_Node"]]
-
-
-class _Style:
-    def __init__(self, color: bool) -> None:
-        self.color = color
-
-    def __call__(self, text: str, code: str | None) -> str:
-        if not self.color or not code or not text:
-            return text
-
-        return f"\x1b[{code}m{text}{_RESET}"
-
-    def action(self, action: Action) -> str:
-        return self(action.value, _ACTION_COLOURS[action])
-
-    def counts(self, counts: Counts) -> str:
-        return " ".join(
-            self(text, _ACTION_COLOURS[action] if action else None)
-            for action, text in counts.tokens()
-        )
 
 
 def render_tree(
@@ -105,7 +69,7 @@ def render_tree(
     lines indented under the bracket. Nothing else wraps; an entry longer
     than the room left stays whole.
     """
-    style = _Style(color)
+    style = Style(color)
     glyphs = ASCII_GLYPHS if ascii else UNICODE_GLYPHS
 
     lines: list[str] = []
@@ -118,7 +82,7 @@ def render_tree(
     if lines:
         lines.append("")
 
-    lines.append(_summary_line(configs, style))
+    lines.append(style.summary(summarize(configs)))
 
     return "\n".join(lines) + "\n"
 
@@ -173,15 +137,15 @@ def _join(*parts: str) -> str:
     return GAP.join(part for part in parts if part)
 
 
-def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
+def _group_node(top: Group, detailed: bool, style: Style) -> _Node:
     if top.kind == "config":
-        name = style(printable(top.label), _BOLD)
+        name = style(printable(top.label), BOLD)
 
         if top.failed:
-            return _join(name, style("FAILED: did not plan", _RED_BOLD)), "", []
+            return _join(name, style("FAILED: did not plan", RED_BOLD)), "", []
 
         if top.clean:
-            return _join(name, style("clean", _DIM)), "", []
+            return _join(name, style("clean", DIM)), "", []
 
         children = [
             _bucket_node(style.action(b.action), b, detailed, style)
@@ -193,7 +157,7 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
     action = top.buckets[0].action
     children = [
         _bucket_node(
-            _join(style(printable(b.config), _BOLD), style.counts(b.counts)),
+            _join(style(printable(b.config), BOLD), style.counts(b.counts)),
             b,
             detailed,
             style,
@@ -204,11 +168,11 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
     return _join(style.action(action), style.counts(top.counts)), "", children
 
 
-def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: _Style) -> _Node:
+def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: Style) -> _Node:
     return _path_node(label, bucket.tree(), detailed, style)
 
 
-def _path_node(label: str, node: PathNode, detailed: bool, style: _Style) -> _Node:
+def _path_node(label: str, node: PathNode, detailed: bool, style: Style) -> _Node:
     children = [
         _path_node(child.label, child, detailed, style) for child in node.children
     ]
@@ -241,13 +205,3 @@ def _entry_node(entry: Entry) -> _Node:
             for path, value in values
         ],
     )
-
-
-def _summary_line(configs: Sequence[ConfigPlan], style: _Style) -> str:
-    summary = summarize(configs)
-    failed, changed, clean = summary.parts()
-
-    if summary.failed:
-        failed = style(failed, _RED_BOLD)
-
-    return summary.line((failed, changed, clean))
