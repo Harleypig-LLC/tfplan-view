@@ -1,0 +1,203 @@
+name: Image
+
+# Every pull request builds, lints, checks and scans the image and pushes
+# nothing. A v* tag push does the same, then publishes the scanned image to
+# GHCR (image-tags decides which tags). Not a required check.
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# Explicit, so a failed first stage of a pipe fails its step (pipefail).
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/harleypig-llc/tfplan-view
+  HADOLINT_IMAGE: ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  # trivy's March 2026 compromise is why this is a digest and not the
+  # marketplace action; stay at v0.72.0 or later for the later advisories.
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  # Trivy's own default order, stated so a change of default cannot move
+  # it: Google's mirror first, which avoids ghcr.io's pull rate limit.
+  TRIVY_DB: mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2
+
+jobs:
+  build:
+    name: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.tags.outputs.tags }}
+      sha256: ${{ steps.save.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint the Dockerfile (hadolint)
+        run: >-
+          docker run --rm --network=none -v "$PWD:/mnt:ro" -w /mnt
+          "$HADOLINT_IMAGE" hadolint Dockerfile
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib
+          print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A tag that disagrees with pyproject.toml would publish one version
+      # under another's name. A pre-release, or a stable release below the
+      # highest stable tag, never moves `latest`.
+      - name: Choose the image tags
+        id: tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh api --paginate "repos/$REPO/git/matching-refs/tags/v" \
+            --jq '.[].ref | sub("^refs/tags/"; "")' > "$RUNNER_TEMP/git-tags"
+          tags=$(.github/scripts/image-tags "$TAG" "$VERSION" \
+            < "$RUNNER_TEMP/git-tags" | paste -sd ' ')
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ github.sha }}
+        run: >-
+          docker build
+          --label "org.opencontainers.image.version=$VERSION"
+          --label "org.opencontainers.image.revision=$REVISION"
+          --tag tfplan-view:ci .
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The check compares the image's output with the installed CLI's.
+      # Poetry comes from the hashed pins the Dockerfile also uses.
+      - name: Install the CLI
+        run: |
+          python3.14 -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --no-deps \
+            -r .github/requirements/poetry.txt
+          mkdir "$RUNNER_TEMP/bin"
+          ln -s "$RUNNER_TEMP/poetry/bin/poetry" "$RUNNER_TEMP/bin/poetry"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/poetry" sync --only main
+
+      - name: Check the image
+        run: .github/scripts/check-image tfplan-view:ci
+
+      # The tarball is what trivy scans and what publish pushes, so the
+      # image that ships is the file that was scanned, checked by hash.
+      - name: Save the image
+        id: save
+        run: |
+          docker save --output "$RUNNER_TEMP/image.tar" tfplan-view:ci
+          sha256=$(sha256sum "$RUNNER_TEMP/image.tar" | cut -d' ' -f1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "Saved image.tar, sha256 \`$sha256\`." >> "$GITHUB_STEP_SUMMARY"
+
+      # No docker socket: trivy reads the tarball. Unfixed CVEs are not
+      # gated, since the Dockerfile already takes every fix Debian's
+      # security pocket has.
+      - name: Scan the image (trivy)
+        run: >-
+          docker run --rm
+          -v "$RUNNER_TEMP/image.tar:/scan/image.tar:ro"
+          -v "$PWD/.trivyignore:/scan/.trivyignore:ro"
+          "$TRIVY_IMAGE" image --input /scan/image.tar
+          --ignorefile /scan/.trivyignore --db-repository "$TRIVY_DB"
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+      - name: Scan the Dockerfile (trivy)
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt
+          "$TRIVY_IMAGE" config --exit-code 1 Dockerfile
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Publishes the tarball the build job scanned, never a rebuild, so this
+  # job runs no repository code and is the only one that can write
+  # packages. The `release` environment is meant to admit v* tags only.
+  publish:
+    name: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Verify and load the scanned image
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  $RUNNER_TEMP/image.tar" | sha256sum --check --strict
+          docker load --input "$RUNNER_TEMP/image.tar"
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      # TAGS is image-tags' output: the version first, then `latest` where
+      # it moves.
+      - name: Push
+        id: push
+        env:
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          read -ra tags <<< "$TAGS"
+          for tag in "${tags[@]}"; do
+            docker tag tfplan-view:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}")
+          digest=${ref#*@}
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "Published as: ${tags[*]}"
+            echo
+            echo "Pin it with \`$IMAGE@$digest\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # GitHub offers attestations to a private repository only on
+      # Enterprise Cloud; this org is on Team, so the step runs once the
+      # repository is public (#9). The storage record would need
+      # artifact-metadata: write, so it is off.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event.repository.visibility == 'public'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

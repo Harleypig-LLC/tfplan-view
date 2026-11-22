@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#
+# image-tags TAG VERSION < TAGS - print the image tags a release tag
+# publishes, one per line, or exit 1 when TAG does not name VERSION.
+#
+# TAG is the git tag (v1.2.0, v1.2.0-rc1); VERSION is pyproject.toml's,
+# which PEP 440 normalises (1.2.0rc1). TAGS on stdin is every git tag in
+# the repository, one per line; only stable v* tags among them are read.
+#
+# A pre-release publishes its version only. A stable release publishes its
+# version, and `latest` too unless a higher stable tag exists, so a
+# backport (v0.1.1 after v0.2.0) never moves `latest` backwards.
+
+set -euo pipefail
+
+tag=${1:?usage: image-tags TAG VERSION < TAGS}
+version=${2:?usage: image-tags TAG VERSION < TAGS}
+
+stable='^v([0-9]+\.[0-9]+\.[0-9]+)$'
+pre='^v([0-9]+\.[0-9]+\.[0-9]+)-?(a|b|rc)([0-9]+)$'
+
+if [[ $tag =~ $stable ]]; then
+  want=${BASH_REMATCH[1]}
+  is_stable=1
+
+elif [[ $tag =~ $pre ]]; then
+  want=${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}
+  is_stable=0
+
+else
+  echo "image-tags: $tag is not vX.Y.Z or vX.Y.Z-{a,b,rc}N" >&2
+  exit 1
+fi
+
+if [[ $want != "$version" ]]; then
+  echo "image-tags: tag $tag does not match pyproject.toml version $version" >&2
+  exit 1
+fi
+
+# Read stdin even for a pre-release, so a caller's pipe never breaks.
+highest=$want
+
+while IFS= read -r other; do
+  [[ $other =~ $stable ]] || continue
+  highest=$(printf '%s\n%s\n' "$highest" "${BASH_REMATCH[1]}" | sort -V | tail -n 1)
+done
+
+echo "${tag#v}"
+
+if ((is_stable)) && [[ $highest == "$want" ]]; then
+  echo latest
+fi
+
+exit 0

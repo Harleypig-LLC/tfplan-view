@@ -1,0 +1,2 @@
+# Each entry carries its reason; prefer a fix or a base bump to a new one.
+DS-0026 # no HEALTHCHECK: a one-shot CLI that exits once the render prints

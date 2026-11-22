@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+#
+# check-image IMAGE - check a built tfplan-view image the way the README
+# runs it: plans mounted read-only, the root filesystem read-only, as the
+# image's own user.
+#
+# Run from anywhere in the repository. The comparison against the
+# installed CLI needs `poetry sync --only main` (or a fuller sync) to have
+# run; without Poetry that step is reported as skipped and the run fails.
+
+set -euo pipefail
+
+image=${1:?usage: check-image IMAGE}
+root=$(git rev-parse --show-toplevel)
+fixtures=$root/tests/fixtures/plans
+errors=$(mktemp -d)
+name=check-image-$$
+failed=0
+
+trap 'docker rm --force "$name" > /dev/null 2>&1 || :; rm -rf "$errors"' EXIT
+
+#----------------------------------------------------------------------------
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  failed=1
+}
+
+#----------------------------------------------------------------------------
+pass() {
+  printf 'ok:   %s\n' "$*"
+}
+
+#----------------------------------------------------------------------------
+# run ARGS... - the documented invocation; prints stdout, returns the status.
+run() {
+  docker run --rm --read-only -v "$fixtures:/plans:ro" "$image" "$@"
+}
+
+want=$(python3 -c 'import sys, tomllib
+print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' \
+  "$root/pyproject.toml")
+
+# Every image call records its status rather than tripping set -e, so a
+# broken image still reports each check that failed.
+rc=0
+got=$(run --version 2> "$errors/version") || rc=$?
+
+if ((rc == 0)) && [[ $got == "tfplan-view $want" ]]; then
+  pass "--version is $want, as pyproject.toml says"
+
+else
+  fail "--version exited $rc and printed '$got', expected 'tfplan-view $want'"
+  cat "$errors/version" >&2
+fi
+
+if run --help > /dev/null; then
+  pass "--help exits 0"
+
+else
+  fail "--help exited non-zero"
+fi
+
+rc=0
+run missing=/plans/no-such-plan.json > /dev/null 2>&1 || rc=$?
+
+if ((rc == 1)); then
+  pass "a missing plan exits 1"
+
+else
+  fail "a missing plan exited $rc, expected 1"
+fi
+
+# The image must render what the installed CLI renders, status included.
+image_rc=0
+image_out=$(run /plans 2> "$errors/image") || image_rc=$?
+
+if command -v poetry > /dev/null; then
+  host_rc=0
+  host_out=$(cd "$root" && poetry run tfplan-view tests/fixtures/plans \
+    2> "$errors/host") || host_rc=$?
+
+  if [[ $image_out == "$host_out" ]] && ((image_rc == host_rc)); then
+    pass "the fixture set renders as the installed CLI does (exit $host_rc)"
+
+  else
+    fail "the fixture set differs from the installed CLI" \
+      "(image exit $image_rc, CLI exit $host_rc)"
+    diff <(printf '%s\n' "$host_out") <(printf '%s\n' "$image_out") >&2 || :
+    printf -- '--- installed CLI stderr:\n' >&2
+    cat "$errors/host" >&2
+    printf -- '--- image stderr:\n' >&2
+    cat "$errors/image" >&2
+  fi
+
+else
+  fail "poetry not found: skipped comparing against the installed CLI"
+fi
+
+# With a writable root, nothing may be written either.
+docker run --name "$name" -v "$fixtures:/plans:ro" "$image" /plans \
+  > /dev/null 2>&1 || :
+rc=0
+changes=$(docker diff "$name" 2>&1) || rc=$?
+
+if ((rc != 0)); then
+  fail "docker diff exited $rc: $changes"
+
+elif [[ -z $changes ]]; then
+  pass "a run writes nothing (docker diff is empty)"
+
+else
+  fail "a run wrote to the container:"$'\n'"$changes"
+fi
+
+exit "$failed"

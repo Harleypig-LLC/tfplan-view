@@ -1,0 +1,11 @@
+# Allowlist: the build reads only what the wheel is built from. Anything
+# else, tests and docs included, is not a change to the image.
+*
+!pyproject.toml
+!poetry.lock
+!README.md
+!LICENSE
+!src/
+!.github/requirements/poetry.txt
+**/__pycache__
+**/*.py[cod]
