@@ -7,7 +7,8 @@ import sys
 from collections.abc import Sequence
 
 from tfplan_view import __version__
-from tfplan_view.sources import InputError, UsageError, load_plan, resolve_sources
+from tfplan_view.model import load_config
+from tfplan_view.sources import InputError, UsageError, resolve_sources
 
 EXIT_OK = 0
 EXIT_INPUT = 1
@@ -101,16 +102,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_INPUT
 
     try:
-        plans = [load_plan(source) for source in sources]
+        configs = [load_config(source) for source in sources]
     except InputError as exc:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_INPUT
 
-    # TODO: render the plans (#2 change model, #4 tree, #6 table, #8 TUI).
-    # Until then every input is read and validated, and nothing is printed to
-    # stdout, so a caller cannot mistake an empty render for a clean plan.
+    # TODO: render the configs (#4 tree, #6 table, #8 TUI). Until then every
+    # input is read, validated and modelled, and nothing is printed to stdout,
+    # so a caller cannot mistake an empty render for a clean plan.
     print(
-        f"{PROG}: read {len(plans)} plan(s); rendering is not implemented yet",
+        f"{PROG}: read {len(configs)} plan(s); rendering is not implemented yet",
         file=sys.stderr,
     )
 

@@ -157,6 +157,26 @@ def test_json_that_is_not_a_plan_exits_1(capsys, write_plan, data):
     assert "not plan JSON" in err
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"format_version": "2.0", "resource_changes": []},
+        {"format_version": "1.0", "values": {"root_module": {"x": "s3cr3t-value"}}},
+        {"format_version": "1.2", "resource_changes": [{"x": "s3cr3t-value"}]},
+    ],
+    ids=["format-major-2", "state-with-format-version", "malformed-change"],
+)
+def test_plan_the_model_rejects_exits_1_without_echoing_it(capsys, write_plan, data):
+    path = write_plan("servers.json", data)
+
+    status, out, err = run(capsys, f"servers={path}")
+
+    assert status == EXIT_INPUT
+    assert out == ""
+    assert err.startswith("tfplan-view: servers:")
+    assert "s3cr3t-value" not in err
+
+
 def test_one_bad_plan_among_good_ones_exits_1(capsys, tmp_path, write_plan):
     good = write_plan("good.json")
     bad = tmp_path / "bad.json"

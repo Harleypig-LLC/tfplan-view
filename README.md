@@ -8,9 +8,9 @@ config in one place, grouped by config or by action. It is layout-agnostic:
 the caller, usually a repository's own wrapper script, creates the plan
 JSON, passes it in and cleans it up afterwards. `tfplan-view` only reads.
 
-**Status:** the package, the command line and input validation are in
-place. Rendering is not implemented yet, so a valid invocation reads and
-checks every plan, then exits 1 saying so.
+**Status:** the package, the command line, input validation and the change
+model are in place. Rendering is not implemented yet, so a valid invocation
+reads, checks and models every plan, then exits 1 saying so.
 
 ## Install
 
@@ -82,6 +82,37 @@ tfplan-view "$tmp"
 Plan JSON carries sensitive values in plain text, including those Terraform
 masks on screen. Write plans somewhere only you can read, never commit them,
 and delete them once rendered. `tfplan-view` never writes plan data to disk.
+
+### What is masked
+
+Every output is built from one change model, and secrets are masked while
+that model is built, so no output mode sees an unmasked value. A masked
+value is shown as the fixed string `(sensitive)`, never as its length or a
+hash. Two rules apply, and either alone leaks on real plans:
+
+- **By mark.** Anything `before_sensitive` or `after_sensitive` marks, at
+  any depth, and the whole value of an output that is marked or declared
+  `sensitive`.
+- **By value.** Every value found under a mark, and every value and default
+  of a variable declared `sensitive`, is remembered. Any other value, map
+  key, address or attribute name that equals one of them is masked, and so
+  is any string containing one that is 6 characters or longer. This
+  catches the copies providers make into attributes nothing marks, such as
+  a computed `output` derived from a sensitive `input`.
+
+The by-value rule masks on purpose more than it must: a sensitive `true`
+or `8080` hides every equal value in the plan.
+
+What it cannot catch:
+
+- a secret transformed before it is copied (upper-cased, base64-encoded,
+  hashed, split), or a secret under 6 characters embedded in a longer
+  string;
+- a value passed to a module variable declared `sensitive`, unless it is
+  also the variable's default or marked somewhere: the plan does not record
+  module variable values;
+- a secret that the provider and the plan never mark and no sensitive
+  variable carries.
 
 ## Development
 
