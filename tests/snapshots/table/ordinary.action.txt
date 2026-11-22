@@ -10,4 +10,4 @@
 │ ordinary │ create │                │ output.modules                 │        │
 └──────────┴────────┴────────────────┴────────────────────────────────┴────────┘
 
-Summary: 0 failed; 1 with changes (+3 outputs=2); 0 clean
+Summary: 0 failed; 1 with changes (+3 outputs=2); 0 no change

@@ -33,11 +33,14 @@ from tfplan_view.object_tree import (
     Node,
     Tag,
     crowded_instances,
+    note_text,
     object_tree,
+    tag_runs,
 )
 from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.style import visible_width as _visible
 from tfplan_view.summary import (
+    NO_CHANGE,
     Bucket,
     Group,
     GroupBy,
@@ -45,6 +48,7 @@ from tfplan_view.summary import (
     group_configs,
     printable,
     summarize,
+    tree_order,
 )
 
 # (branch, last branch, continuation, last continuation)
@@ -96,7 +100,7 @@ def render_tree(
 
     lines: list[str] = []
 
-    for top in group_configs(configs, group):
+    for top in group_configs(tree_order(configs), group):
         label, children = _group_node(top, detailed, outputs, style, crowded, arrow)
         lines.append(encodable(label, encoding))
         _draw(children, "", glyphs, style, times, width, encoding, lines)
@@ -130,7 +134,7 @@ def _draw(
             prefix + (last_branch if last else branch) + node.label, encoding
         )
         tags = _tags(node.tags, style, times)
-        part = encodable(_join(tags, _note(node.note)), encoding)
+        part = encodable(_join(tags, note_text(node.note)), encoding)
 
         if part:
             head += GAP if node.label else ""
@@ -167,31 +171,11 @@ def _join(*parts: str) -> str:
     return GAP.join(part for part in parts if part)
 
 
-def _tag_text(tag: Tag, style: Style, times: str) -> str:
-    words = [style.action(tag.action)] if tag.action else []
-    text = ", ".join(words + list(tag.flags))
-
-    if tag.count > 1:
-        text = f"{text} {times}{tag.count}" if text else f"{times}{tag.count}"
-
-    return text
-
-
 def _tags(tags: Sequence[Tag], style: Style, times: str) -> str:
-    texts = [text for tag in tags if (text := _tag_text(tag, style, times))]
-
-    if not texts:
-        return ""
-
-    # A tag's own flags are comma-separated, so tags are told apart by
-    # semicolons whenever one carries any.
-    sep = "; " if any(tag.flags for tag in tags) else ", "
-
-    return "(" + sep.join(texts) + ")"
-
-
-def _note(note: Sequence[str]) -> str:
-    return f"({', '.join(note)})" if note else ""
+    return "".join(
+        style.action(action, text) if action else text
+        for text, action in tag_runs(tags, times)
+    )
 
 
 def _group_node(
@@ -209,7 +193,7 @@ def _group_node(
             return _join(name, style("FAILED: did not plan", RED_BOLD)), []
 
         if top.clean:
-            return _join(name, style("clean", DIM)), []
+            return _join(name, style(NO_CHANGE, DIM)), []
 
         changes = tuple(c for b in top.buckets for c in b.changes)
         outputs = (

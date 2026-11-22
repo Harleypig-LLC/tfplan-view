@@ -185,7 +185,7 @@ s  +1 ~3 -1 outputs=1
 ├── terraform_data.in_map  (update)
 └── terraform_data.top  (update)
 
-Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 clean
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 no change
 """
 
 
@@ -221,7 +221,7 @@ def test_a_plan_changing_only_an_output_reads_as_changed_not_clean(detailed):
     output = render([only_an_output()], "config", detailed, outputs=False)
 
     assert output == (
-        "s  outputs=1\n\nSummary: 0 failed; 1 with changes (outputs=1); 0 clean\n"
+        "s  outputs=1\n\nSummary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
     )
 
 
@@ -233,7 +233,7 @@ def test_a_plan_changing_only_an_output_under_action_grouping(detailed):
         "update  outputs=1\n"
         "└── s  outputs=1\n"
         "\n"
-        "Summary: 0 failed; 1 with changes (outputs=1); 0 clean\n"
+        "Summary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
     )
 
 
@@ -294,20 +294,50 @@ def test_summary_names_the_failed_and_the_clean_config(group):
     last = summary_text(render(every_case("plans"), group))
 
     assert last.startswith("Summary: 1 failed (broken);")
-    assert last.endswith("; 1 clean (no_changes)")
+    assert last.endswith("; 1 no change (no_changes)")
 
 
 def test_a_failed_config_is_marked_in_the_tree():
     output = render(every_case("plans"))
 
     assert "broken  FAILED: did not plan" in output.splitlines()
-    assert "no_changes  clean" in output.splitlines()
+    assert "no_changes  no change" in output.splitlines()
 
 
 def test_only_a_failed_config_renders_the_failure_not_an_empty_tree():
     output = render([ConfigPlan(name="broken", failed=True)], group="action")
 
-    assert output == "Summary: 1 failed (broken); 0 with changes; 0 clean\n"
+    assert output == "Summary: 1 failed (broken); 0 with changes; 0 no change\n"
+
+
+def test_configs_with_changes_come_first_then_the_rest_by_name():
+    # Requirement 6 of #43, shared with the interface through tree_order.
+    # Breaks if the tree keeps the order given.
+    configs = [
+        ConfigPlan(name="quiet", failed=False),
+        ConfigPlan(name="b_broken", failed=True),
+        load("modules"),
+        load("labels"),
+        ConfigPlan(name="A", failed=False),
+    ]
+    tops = [line for line in render(configs).splitlines() if line and line[0].isalpha()]
+
+    assert tops[:2] == ["modules  +5 ~1 -1", "labels  +1 ~3"]
+    assert tops[2:5] == [
+        "A  no change",
+        "b_broken  FAILED: did not plan",
+        "quiet  no change",
+    ]
+
+
+@pytest.mark.parametrize("group", GROUPS)
+@pytest.mark.parametrize("detailed", DETAIL)
+def test_no_output_says_clean(group, detailed):
+    # Requirement 3 of #43: the state word is "no change" everywhere.
+    output = render(every_case("plans"), group, detailed)
+
+    assert "no change" in output
+    assert not re.search(r"\bclean\b", output)
 
 
 # --- colour and glyphs -----------------------------------------------------

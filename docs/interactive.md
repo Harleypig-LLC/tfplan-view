@@ -1,8 +1,8 @@
 # The interactive interface
 
-`tfplan-view --interactive` opens a tree of the plans in a terminal
-window you can move around in: switch the grouping and the
-detail without re-running, and fold away the parts you have read.
+`tfplan-view --interactive` opens the plans' tree in a terminal window
+you can move around in: open the parts you want to read, switch the
+grouping and show the output changes without re-running.
 
 ## Install the extra
 
@@ -27,7 +27,7 @@ Without the extra, `--interactive` exits 2 and names the command to run:
 | Key | Does |
 |-----|------|
 | `g` | switch the grouping between config-first and action-first |
-| `d` | switch between the compact and the detailed view |
+| `o` | show or hide the output changes |
 | `e` | expand every branch |
 | `c` | collapse every branch to the top level |
 | `q` | quit |
@@ -35,52 +35,55 @@ Without the extra, `--interactive` exits 2 and names the command to run:
 | shift+left | move to the parent |
 | shift+up, shift+down | move to the previous or next sibling |
 | space, enter | open or close the branch under the cursor |
-| shift+space | open or close the branch under the cursor and all below it |
+| click | open or close the branch clicked |
+| double-click | open the branch clicked and everything below it, or close them all if it was open |
+| shift+space | open the branch under the cursor and its siblings, or close them all if any is open |
 | `ctrl+p` | Textual's command palette |
 
-The keys you are most likely to need are listed along the bottom of the
-window. The app opens with `--group` and `--detailed` as given on the
-command line, and with every branch expanded.
+The keys are listed along the bottom of the window, `g` as
+`Group: config` or `Group: action` to say which grouping is showing, and
+`o` as `Show Outputs` or `Hide Outputs` to say what pressing it will do.
+The app opens with `--group` as given on the command line, with the output
+changes shown if `--outputs` was given, and with every branch closed: one
+line per config, or per action.
 
-Switching the grouping or the detail keeps what you folded: a branch you
-closed stays closed, and the cursor stays on the line it was on, wherever
-that line still exists. Switching the grouping twice brings back the
-first grouping as you left it.
+Each grouping keeps its own folds and cursor. The other grouping is built
+the first time you switch to it and kept from then on, so switching back
+brings back the first grouping as you left it. `o` adds or removes the
+`outputs` branches in place, so everything else stays as it was.
 
 A line wider than the window is not wrapped. The tree scrolls sideways
 instead, with the scroll bar along its bottom edge or the mouse wheel
 with shift held.
 
-## What each view shows
+## What it shows
 
-The tree nests by module address, with each level's resources listed by
-name. That is the layout the printed tree had before it became an object
-path (see *What it shows* in the README), and it is the one this interface
-keeps for now. One line per node:
+The tree reads exactly as the printed tree does with `--detailed`: the
+same object paths, the same labels and the same values and differences
+(see *What it shows* in the README). It always shows the values, so
+`--detailed` changes nothing here and is still accepted.
 
-- **Grouped by config**: each config, with its counts, then its actions,
-  then its module path (a module call's name, then its `for_each` or
-  `count` key), then the resources and outputs changed at that level.
-  A config that failed to plan reads `FAILED: did not plan` in red, and a
-  config with no changes reads `clean`.
+- **Grouped by config**: the configs with changes first, in the order
+  given, each with its counts; then the failed and no-change configs
+  together, by name. A config that failed to plan reads `FAILED: did not
+  plan` in red, and one with nothing to change reads `no change`.
 - **Grouped by action**: each action that occurs, with its count, then
-  each config carrying that action, then the module path and resources as
-  above. Failed and clean configs are named only in the summary. When
-  nothing changes in any config that planned, the tree says so in one
-  line, naming the configs that failed if any did.
+  each config carrying that action. Failed and no-change configs are only
+  counted in the summary. When nothing changes in any config that
+  planned, the tree says so in one line, naming the configs that failed
+  if any did.
 
-Each resource is one node, labelled as in the text tree: its name and
-index, the change's flags in parentheses (`-/+`, `forgets old`, `from
-<old address>`, …) and, for an update or replace, the names of the
-attributes that change.
+A branch starts with `+` while it is closed and `-` once open. A line
+that cannot open, such as a config with no change or one that failed,
+starts with a blank as wide, so every line at one depth, branch or leaf,
+starts its name in the same column.
 
-**Compact** stops at the resource. **Detailed** gives each resource its
-known planned values as child nodes, `path = value`, leaving out empty and
-unknown values just as `--detailed` does.
-
-Below the tree, the summary line names the failed, changed and clean
-configs, the failed count in red when anything failed, and a line under it
-says which grouping and view are showing.
+Below the tree, the summary counts the failed, changed and no-change
+configs, for example `Summary: 1 failed; 10 with changes (+18 ~15 …); 1
+with no change`. It names no config, as the tree already lists them; the
+printed summary line still does. The failed count is red when anything
+failed. The summary has a background of its own, different from both the
+tree above it and the key menu under it, and no line sets it apart.
 
 ## Secrets and plan text
 

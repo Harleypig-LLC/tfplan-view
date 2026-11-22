@@ -7,10 +7,9 @@ shown lives here and is layout-free:
 * :func:`group_configs` splits the configs into :class:`Group` objects,
   by config then action or by action then config, each holding
   :class:`Bucket` objects (one config's changes for one action).
-* :meth:`Bucket.tree` nests a bucket's changes by module address into
-  :class:`PathNode` objects, each holding labelled :class:`Entry` objects.
 * :class:`Counts` and :class:`Summary` give the per-config counts and the
-  final line naming failed and clean configs.
+  final line naming failed and no-change configs.
+* :func:`tree_order` puts the configs in the order a tree lists them.
 * :func:`table_rows` flattens the groups into one :class:`Row` per change,
   sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
@@ -30,7 +29,6 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, Literal
 
@@ -47,6 +45,9 @@ from tfplan_view.model import (
 )
 
 GroupBy = Literal["config", "action"]
+
+# The state a config that planned with nothing to apply is shown in.
+NO_CHANGE = "no change"
 
 # The order actions are listed in, under a config and at the top level.
 ACTION_ORDER: tuple[Action, ...] = (
@@ -74,10 +75,6 @@ OUTPUT_PREFIX = "output."
 SUMMARY_PREFIX = "Summary: "
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
-
-# A module key shown bare: anything else is quoted, so a key holding a space,
-# a bracket or a quote cannot be mistaken for structure.
-_BARE_KEY = re.compile(r"[A-Za-z0-9_.:@/-]+")
 
 
 class _Frozen(BaseModel):
@@ -244,7 +241,7 @@ def config_counts(config: ConfigPlan) -> Counts:
 
 
 class Summary(_Frozen):
-    """Which configs failed, changed and were clean, and the total counts.
+    """Which configs failed, changed and had no change, and the total counts.
 
     A failed config is always named, so a failure never reads as "no
     changes"; the failed segment is present even when it is zero.
@@ -265,11 +262,20 @@ class Summary(_Frozen):
         return f"{text} ({counts})" if counts else text
 
     def clean_text(self) -> str:
-        return _named(len(self.clean), "clean", self.clean)
+        return _named(len(self.clean), NO_CHANGE, self.clean)
 
     def parts(self) -> tuple[str, str, str]:
-        """The failed, with-changes and clean segments, in that order."""
+        """The failed, with-changes and no-change segments, in that order."""
         return (self.failed_text(), self.changed_text(), self.clean_text())
+
+    def count_parts(self) -> tuple[str, str, str]:
+        """:meth:`parts` as counts only, naming no config, for a summary
+        beside a tree that already lists every config by name."""
+        return (
+            f"{len(self.failed)} failed",
+            self.changed_text(),
+            f"{len(self.clean)} with {NO_CHANGE}",
+        )
 
     def line(self, parts: Sequence[str] | None = None) -> str:
         """The summary line; a renderer may pass :meth:`parts` restyled."""
@@ -301,7 +307,7 @@ def summarize(configs: Sequence[ConfigPlan]) -> Summary:
     )
 
 
-# --- entries: one labelled change ------------------------------------------
+# --- flags: what a change carries beyond its action ----------------------
 
 
 def change_flags(item: Change | OutputChange) -> tuple[str, ...]:
@@ -334,44 +340,6 @@ def change_flags(item: Change | OutputChange) -> tuple[str, ...]:
     return tuple(printable(flag) for flag in flags)
 
 
-class Entry(_Frozen):
-    """One change as a renderer lists it.
-
-    ``name`` is the resource's name and index (``disk[0]``), qualified by
-    its type only where two entries in one node would otherwise share a
-    name; an output is ``output.<name>``. ``changed`` names the attributes
-    an update or replace changes, never their values.
-    """
-
-    name: str
-    flags: tuple[str, ...]
-    changed: tuple[str, ...]
-    item: Change | OutputChange
-
-    def label(self) -> str:
-        """``name (flag, flag): attr, attr`` with the empty parts left out."""
-        text = self.name
-
-        if self.flags:
-            text += f" ({', '.join(self.flags)})"
-
-        if self.changed:
-            text += f": {', '.join(self.changed)}"
-
-        return text
-
-
-def _index_text(index: str | int | None) -> str:
-    if index is None:
-        return ""
-
-    # A masked key is bare; a plan key is always quoted (see _path_key).
-    if isinstance(index, Masked | int):
-        return f"[{index}]"
-
-    return f"[{quoted(index)}]"
-
-
 def _sort_key(value: str | int | None) -> tuple[int, Any]:
     if value is None:
         return (0, 0)
@@ -380,124 +348,6 @@ def _sort_key(value: str | int | None) -> tuple[int, Any]:
         return (1, value)
 
     return (2, value)
-
-
-def _entries(
-    changes: Sequence[Change], outputs: Sequence[OutputChange]
-) -> tuple[Entry, ...]:
-    ordered = sorted(
-        changes,
-        key=lambda c: (
-            c.address.name,
-            c.address.type,
-            _sort_key(c.address.index),
-            c.deposed or "",
-        ),
-    )
-
-    names = [printable(c.address.name) + _index_text(c.address.index) for c in ordered]
-    counts = Counter(names)
-
-    entries = [
-        Entry(
-            name=f"{printable(c.address.type)}.{name}" if counts[name] > 1 else name,
-            flags=change_flags(c),
-            changed=tuple(printable(attr) for attr in c.changed),
-            item=c,
-        )
-        for c, name in zip(ordered, names, strict=True)
-    ]
-
-    entries += [
-        Entry(
-            name=printable(OUTPUT_PREFIX + o.name),
-            flags=change_flags(o),
-            changed=(),
-            item=o,
-        )
-        for o in sorted(outputs, key=lambda o: o.name)
-    ]
-
-    return tuple(entries)
-
-
-# --- nesting by address ----------------------------------------------------
-
-
-def _key_label(key: str | int) -> str:
-    if isinstance(key, int):
-        return f"[{key}]"
-
-    # A masked key is bare, and the "(" in it keeps a plan key that spells
-    # the same text quoted.
-    if isinstance(key, Masked):
-        return key
-
-    if _BARE_KEY.fullmatch(key):
-        return key
-
-    return quoted(key)
-
-
-def _segments(change: Change) -> tuple[str, ...]:
-    """A module path as tree levels: each call's name, then its key if any."""
-    segments: list[str] = []
-
-    for name, key in change.address.module:
-        segments.append(printable(name))
-
-        if key is not None:
-            segments.append(_key_label(key))
-
-    return tuple(segments)
-
-
-class PathNode(_Frozen):
-    """One level of a module path, with the entries at that level.
-
-    The root node has an empty ``label`` and holds the root module's
-    resources and every output; each child is a module call's name, and a
-    keyed call has its key (``harleydev.com``, ``[0]``) as a further child.
-    """
-
-    label: str
-    entries: tuple[Entry, ...] = ()
-    children: tuple[PathNode, ...] = ()
-
-
-def _path_node(
-    label: str,
-    items: Sequence[tuple[tuple[str, ...], Change]],
-    outputs: Sequence[OutputChange] = (),
-) -> PathNode:
-    here = [change for segments, change in items if not segments]
-
-    below: dict[str, list[tuple[tuple[str, ...], Change]]] = {}
-
-    for segments, change in items:
-        if segments:
-            below.setdefault(segments[0], []).append((segments[1:], change))
-
-    children = tuple(
-        _path_node(name, below[name]) for name in sorted(below, key=_child_order)
-    )
-
-    return PathNode(label=label, entries=_entries(here, outputs), children=children)
-
-
-def _child_order(label: str) -> tuple[int, Any]:
-    # ``[0]``-style count keys sort numerically, before named ones.
-    if label.startswith("[") and label.endswith("]") and label[1:-1].isdigit():
-        return (0, int(label[1:-1]))
-
-    return (1, label)
-
-
-def address_tree(
-    changes: Sequence[Change], outputs: Sequence[OutputChange] = ()
-) -> PathNode:
-    """Nest ``changes`` by module address; ``outputs`` sit at the root."""
-    return _path_node("", [(_segments(c), c) for c in changes], outputs)
 
 
 # --- grouping --------------------------------------------------------------
@@ -514,9 +364,6 @@ class Bucket(_Frozen):
     @property
     def counts(self) -> Counts:
         return Counts.of(self.changes, self.outputs)
-
-    def tree(self) -> PathNode:
-        return address_tree(self.changes, self.outputs)
 
 
 class Group(_Frozen):
@@ -552,6 +399,17 @@ def _buckets(config: ConfigPlan) -> Iterator[Bucket]:
             yield Bucket(
                 config=config.name, action=action, changes=changes, outputs=outputs
             )
+
+
+def tree_order(configs: Sequence[ConfigPlan]) -> tuple[ConfigPlan, ...]:
+    """``configs`` as a tree lists them: those with changes in the order
+    given, then the failed and no-change ones together, by name."""
+    settled = sorted(
+        (c for c in configs if c.failed or c.clean),
+        key=lambda c: (c.name.casefold(), c.name),
+    )
+
+    return (*(c for c in configs if not c.failed and not c.clean), *settled)
 
 
 def group_configs(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Group, ...]:

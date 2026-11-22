@@ -163,4 +163,4 @@
 
 Summary: 1 failed (broken);
          10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
-         1 clean (no_changes)
+         1 no change (no_changes)

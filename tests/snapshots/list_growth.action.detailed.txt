@@ -14,4 +14,4 @@ update  ~1
         │       └── password = <masked new data>
         └── output = (known after apply)  (was set)
 
-Summary: 0 failed; 1 with changes (+1 ~1); 0 clean
+Summary: 0 failed; 1 with changes (+1 ~1); 0 no change

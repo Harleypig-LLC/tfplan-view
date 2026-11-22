@@ -24,4 +24,4 @@
 │ modules │ delete │ terraform_data │ terraform_data.worker[2] │               │
 └─────────┴────────┴────────────────┴──────────────────────────┴───────────────┘
 
-Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean
+Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 no change

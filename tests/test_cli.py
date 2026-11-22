@@ -226,7 +226,7 @@ def test_valid_input_renders_the_tree_and_exits_0(capsys):
     assert status == EXIT_OK
     assert err == ""
     assert out.startswith("empty_unknown  +3 ~2 outputs=2\n")
-    assert out.endswith("; 1 clean (no_changes)\n")
+    assert out.endswith("; 1 no change (no_changes)\n")
     assert "Summary: 1 failed (broken);" in out
 
 
@@ -285,27 +285,34 @@ def test_ascii_reaches_the_renderer(capsys):
 # --- the interactive interface (#8) ---------------------------------------
 
 
-def test_interactive_opens_the_interface_with_the_plans(capsys, monkeypatch):
+@pytest.mark.parametrize(
+    ("flags", "outputs"), [((), False), (("--outputs",), True)], ids=["", "outputs"]
+)
+def test_interactive_opens_the_interface_with_the_plans(
+    capsys, monkeypatch, flags, outputs
+):
     calls = []
 
-    def fake(configs, *, group, detailed):
-        calls.append(([c.name for c in configs], group, detailed))
+    def fake(configs, *, group, outputs):
+        calls.append(([c.name for c in configs], group, outputs))
         return 0
 
     monkeypatch.setattr("tfplan_view.tui.run_interactive", fake)
 
+    # --detailed stays accepted: the interface always shows the details.
     status, out, _ = run(
         capsys,
         "--interactive",
         "--group",
         "action",
         "--detailed",
+        *flags,
         f"m={FIXTURE_PLANS}/modules.json",
     )
 
     assert status == EXIT_OK
     assert out == ""
-    assert calls == [(["m"], "action", True)]
+    assert calls == [(["m"], "action", outputs)]
 
 
 def test_interactive_returns_the_interfaces_status(capsys, monkeypatch):
@@ -379,7 +386,7 @@ def test_format_table_renders_the_table(capsys):
     assert status == EXIT_OK
     assert out.startswith("┌")
     assert "│ m      │ delete │ terraform_data │ terraform_data.worker[2]" in out
-    assert out.endswith("Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean\n")
+    assert out.endswith("Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 no change\n")
 
 
 def test_detailed_reaches_the_table(capsys):
@@ -403,7 +410,7 @@ def test_nothing_wraps_when_stdout_is_not_a_terminal(capsys, format_):
     _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
     lines = out.splitlines()
 
-    assert any(line.startswith("Summary: ") and "0 clean" in line for line in lines)
+    assert any(line.startswith("Summary: ") and "0 no change" in line for line in lines)
 
     if format_ == "table":
         assert max(len(line) for line in lines) > 80
@@ -420,7 +427,7 @@ def test_width_wraps_every_line_including_the_summary(capsys, format_):
     lines = out.splitlines()
 
     assert not any(line.endswith(MOVED) for line in lines)
-    assert lines[-1].strip() == "0 clean"
+    assert lines[-1].strip() == "0 no change"
 
     # A tree's tag wraps but a piece of it stays whole, so only the table
     # holds every line to the width.
@@ -440,7 +447,7 @@ def test_a_terminal_wraps_to_its_width(capsys, monkeypatch, format_):
     _, out, _ = run(capsys, "--format", format_, *TWO_PLANS)
     lines = out.splitlines()
 
-    assert lines[-1].strip() == "0 clean"
+    assert lines[-1].strip() == "0 no change"
 
     if format_ == "table":
         assert max(len(line) for line in lines) <= width
@@ -627,7 +634,7 @@ def test_plan_text_the_stream_cannot_encode_is_escaped_not_raised(monkeypatch):
 
     output = buffer.getvalue().decode("ascii")
     assert status == EXIT_OK
-    assert "h\\xe9llo\\u2713  clean" in output
+    assert "h\\xe9llo\\u2713  no change" in output
 
 
 def test_a_utf8_stream_keeps_the_box_glyphs(monkeypatch):
