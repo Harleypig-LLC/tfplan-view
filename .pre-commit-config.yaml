@@ -1,7 +1,5 @@
-# Run on every commit, check only. Fix with the fix config:
+# Run on every commit, check only: nothing here modifies a file. Fix with
 #   pre-commit run --config .pre-commit-config-fix.yaml --all-files
-# The two whitespace hooks still fix in place and fail the commit so the fix
-# can be reviewed and restaged.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
@@ -15,10 +13,8 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: detect-private-key
-      - id: end-of-file-fixer
       - id: no-commit-to-branch
         args: [--branch, main]
-      - id: trailing-whitespace
 
   # Keep in step with the ruff pin in pyproject.toml's dev group.
   - repo: https://github.com/astral-sh/ruff-pre-commit

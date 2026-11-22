@@ -2,12 +2,13 @@
 #   pre-commit run --config .pre-commit-config-fix.yaml --all-files
 #   pre-commit run --config .pre-commit-config-fix.yaml --files <file>...
 # Same revs as .pre-commit-config.yaml, which runs the check-only twins of
-# these hooks on every commit; bump both files together.
+# the ruff hooks on every commit; bump both files together.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       - id: end-of-file-fixer
+      - id: fix-byte-order-marker
       - id: trailing-whitespace
 
   # Keep in step with the ruff pin in pyproject.toml's dev group.
