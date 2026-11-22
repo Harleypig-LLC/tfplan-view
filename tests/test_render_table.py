@@ -116,7 +116,7 @@ def test_summary_line_is_the_trees(name, group, detailed):
 def test_only_a_failed_config_renders_no_table():
     output = render([ConfigPlan(name="broken", failed=True)], group="action")
 
-    assert output == "Summary: 1 failed (broken); 0 with changes; 0 clean\n"
+    assert output == "Summary: 1 failed (broken); 0 with changes; 0 no change\n"
 
 
 def test_failed_and_clean_configs_are_rows_by_config():
@@ -124,7 +124,7 @@ def test_failed_and_clean_configs_are_rows_by_config():
     cells = [[cell.strip() for cell in row] for row in rows if len(row) == 2]
 
     assert ["broken", "FAILED"] in cells
-    assert ["no_changes", "clean"] in cells
+    assert ["no_changes", "no change"] in cells
 
 
 # --- sort order ------------------------------------------------------------
@@ -412,11 +412,35 @@ def test_a_cell_breaks_at_a_space_or_dot_before_it_cuts_a_word():
 @pytest.mark.parametrize("width", [70, 80, 100])
 def test_a_dot_inside_an_index_never_ends_a_line(width):
     lines = table_lines(render(every_case("plans"), width=width))
-    addresses = [line.split("│")[4].strip() for line in lines[3:-1]]
+    cells = [line.split("│")[4] for line in lines[3:-1]]
+    addresses = [cell.strip() for cell in cells]
+    # A piece wider than the column has no break in it and is cut where the
+    # column ends, which may fall after a dot; that is not a break there.
+    # Each cell is padded by one space on either side.
+    broken = [
+        a for a, cell in zip(addresses, cells, strict=True) if len(a) < len(cell) - 2
+    ]
 
     # Positive control: at these widths some address does wrap.
     assert "module." in addresses or any(a.endswith("].") for a in addresses)
-    assert not any(a.endswith(('["b.', '["a.')) for a in addresses)
+    assert not any(a.endswith(('["b.', '["a.')) for a in broken)
+
+
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_the_table_says_no_change_not_clean(group):
+    # Requirement 3 of #43; the table keeps the order given (no tree_order).
+    output = render(every_case("plans"), group=group, width=None)
+
+    assert "no change" in output
+    assert not re.search(r"\bclean\b", output)
+
+
+def test_the_table_keeps_the_order_given():
+    configs = [ConfigPlan(name="quiet", failed=False), *every_case("plans")[:1]]
+    rows = [line.split("│") for line in render(configs).splitlines()]
+    cells = [row[1].strip() for row in rows if len(row) > 2 and row[1].strip()]
+
+    assert cells[:3] == ["CONFIG", "quiet", "empty_unknown"]
 
 
 # --- terminal columns, and what the stream cannot encode -------------------

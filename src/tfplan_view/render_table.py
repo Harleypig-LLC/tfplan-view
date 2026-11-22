@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict
 from tfplan_view.model import ConfigPlan
 from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.summary import (
+    NO_CHANGE,
     GroupBy,
     Row,
     cut,
@@ -135,7 +136,7 @@ def _cells(row: Row, encoding: str | None) -> tuple[str, ...]:
         action = "FAILED"
 
     elif row.status == "clean":
-        action = "clean"
+        action = NO_CHANGE
 
     else:
         assert row.action is not None

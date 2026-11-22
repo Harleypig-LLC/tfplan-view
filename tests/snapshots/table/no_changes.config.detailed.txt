@@ -1,7 +1,7 @@
-┌────────────┬────────┬──────┬─────────┬────────┐
-│ CONFIG     │ ACTION │ TYPE │ ADDRESS │ DETAIL │
-├────────────┼────────┼──────┼─────────┼────────┤
-│ no_changes │ clean  │      │         │        │
-└────────────┴────────┴──────┴─────────┴────────┘
+┌────────────┬───────────┬──────┬─────────┬────────┐
+│ CONFIG     │ ACTION    │ TYPE │ ADDRESS │ DETAIL │
+├────────────┼───────────┼──────┼─────────┼────────┤
+│ no_changes │ no change │      │         │        │
+└────────────┴───────────┴──────┴─────────┴────────┘
 
-Summary: 0 failed; 0 with changes; 1 clean (no_changes)
+Summary: 0 failed; 0 with changes; 1 no change (no_changes)

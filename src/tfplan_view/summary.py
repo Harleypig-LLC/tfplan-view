@@ -10,7 +10,8 @@ shown lives here and is layout-free:
 * :meth:`Bucket.tree` nests a bucket's changes by module address into
   :class:`PathNode` objects, each holding labelled :class:`Entry` objects.
 * :class:`Counts` and :class:`Summary` give the per-config counts and the
-  final line naming failed and clean configs.
+  final line naming failed and no-change configs.
+* :func:`tree_order` puts the configs in the order a tree lists them.
 * :func:`table_rows` flattens the groups into one :class:`Row` per change,
   sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
@@ -47,6 +48,9 @@ from tfplan_view.model import (
 )
 
 GroupBy = Literal["config", "action"]
+
+# The state a config that planned with nothing to apply is shown in.
+NO_CHANGE = "no change"
 
 # The order actions are listed in, under a config and at the top level.
 ACTION_ORDER: tuple[Action, ...] = (
@@ -244,7 +248,7 @@ def config_counts(config: ConfigPlan) -> Counts:
 
 
 class Summary(_Frozen):
-    """Which configs failed, changed and were clean, and the total counts.
+    """Which configs failed, changed and had no change, and the total counts.
 
     A failed config is always named, so a failure never reads as "no
     changes"; the failed segment is present even when it is zero.
@@ -265,11 +269,20 @@ class Summary(_Frozen):
         return f"{text} ({counts})" if counts else text
 
     def clean_text(self) -> str:
-        return _named(len(self.clean), "clean", self.clean)
+        return _named(len(self.clean), NO_CHANGE, self.clean)
 
     def parts(self) -> tuple[str, str, str]:
-        """The failed, with-changes and clean segments, in that order."""
+        """The failed, with-changes and no-change segments, in that order."""
         return (self.failed_text(), self.changed_text(), self.clean_text())
+
+    def count_parts(self) -> tuple[str, str, str]:
+        """:meth:`parts` as counts only, naming no config, for a summary
+        beside a tree that already lists every config by name."""
+        return (
+            f"{len(self.failed)} failed",
+            self.changed_text(),
+            f"{len(self.clean)} with {NO_CHANGE}",
+        )
 
     def line(self, parts: Sequence[str] | None = None) -> str:
         """The summary line; a renderer may pass :meth:`parts` restyled."""
@@ -552,6 +565,17 @@ def _buckets(config: ConfigPlan) -> Iterator[Bucket]:
             yield Bucket(
                 config=config.name, action=action, changes=changes, outputs=outputs
             )
+
+
+def tree_order(configs: Sequence[ConfigPlan]) -> tuple[ConfigPlan, ...]:
+    """``configs`` as a tree lists them: those with changes in the order
+    given, then the failed and no-change ones together, by name."""
+    settled = sorted(
+        (c for c in configs if c.failed or c.clean),
+        key=lambda c: (c.name.casefold(), c.name),
+    )
+
+    return (*(c for c in configs if not c.failed and not c.clean), *settled)
 
 
 def group_configs(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Group, ...]:

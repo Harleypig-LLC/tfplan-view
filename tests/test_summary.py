@@ -27,6 +27,7 @@ from tfplan_view.summary import (
     printable,
     summarize,
     table_rows,
+    tree_order,
     value_text,
 )
 
@@ -120,13 +121,14 @@ def test_summary_names_failed_changed_and_clean():
     )
 
     assert summary.line() == (
-        "Summary: 2 failed (broken, also_broken); 1 with changes (+1); 1 clean (quiet)"
+        "Summary: 2 failed (broken, also_broken); 1 with changes (+1); "
+        "1 no change (quiet)"
     )
 
 
 def test_summary_says_zero_failed_rather_than_nothing():
     assert summarize([config("quiet")]).line() == (
-        "Summary: 0 failed; 0 with changes; 1 clean (quiet)"
+        "Summary: 0 failed; 0 with changes; 1 no change (quiet)"
     )
 
 
@@ -134,7 +136,7 @@ def test_only_failed_configs_never_read_as_no_changes():
     line = summarize([config("broken", failed=True)]).line()
 
     assert "1 failed (broken)" in line
-    assert "0 clean" in line
+    assert "0 no change" in line
 
 
 # --- flags -----------------------------------------------------------------
@@ -577,3 +579,15 @@ def test_cut_splits_by_columns_and_always_makes_progress():
 )
 def test_encodable_escapes_only_what_the_encoding_cannot_write(encoding, expected):
     assert encodable("é日本", encoding) == expected
+
+
+def test_tree_order_puts_changes_first_then_the_rest_by_name():
+    configs = [
+        config("quiet"),
+        config("z", change()),
+        config("B", failed=True),
+        config("a", change()),
+        config("alpha"),
+    ]
+
+    assert [c.name for c in tree_order(configs)] == ["z", "a", "alpha", "B", "quiet"]

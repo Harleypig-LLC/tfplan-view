@@ -22,4 +22,4 @@ update  ~2
         │   └── known = v1 → v2
         └── output = (known after apply)  (was set)
 
-Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean
+Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 no change

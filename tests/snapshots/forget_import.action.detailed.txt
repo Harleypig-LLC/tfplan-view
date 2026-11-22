@@ -21,4 +21,4 @@ forget  forget=1
 └── forget_import  forget=1
     └── terraform_data.forgotten
 
-Summary: 0 failed; 1 with changes (-/+1 import=1 forget=1); 0 clean
+Summary: 0 failed; 1 with changes (-/+1 import=1 forget=1); 0 no change

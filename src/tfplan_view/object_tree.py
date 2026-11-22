@@ -281,6 +281,53 @@ def rolled_up(
     )
 
 
+# A run of a node's parenthesised part: its text, and the action it names,
+# for a renderer to colour, or None.
+Run = tuple[str, Action | None]
+
+
+def tag_runs(tags: Sequence[Tag], times: str = TIMES) -> list[Run]:
+    """``tags`` as their parenthesised part, ``(create, new one first x2)``,
+    or nothing when no tag says anything; ``times`` marks a count."""
+    texts: list[list[Run]] = []
+
+    for tag in tags:
+        runs: list[Run] = [(tag.action.value, tag.action)] if tag.action else []
+
+        for flag in tag.flags:
+            runs += [(", ", None)] if runs else []
+            runs.append((flag, None))
+
+        if tag.count > 1:
+            runs.append(
+                (f" {times}{tag.count}" if runs else f"{times}{tag.count}", None)
+            )
+
+        if runs:
+            texts.append(runs)
+
+    if not texts:
+        return []
+
+    # A tag's own flags are comma-separated, so tags are told apart by
+    # semicolons whenever one carries any.
+    sep = "; " if any(tag.flags for tag in tags) else ", "
+    out: list[Run] = [("(", None)]
+
+    for i, runs in enumerate(texts):
+        out += [(sep, None)] if i else []
+        out += runs
+
+    out.append((")", None))
+
+    return out
+
+
+def note_text(note: Sequence[str]) -> str:
+    """A value line's notes, ``(added, forces replacement)``, or nothing."""
+    return f"({', '.join(note)})" if note else ""
+
+
 # --- values ----------------------------------------------------------------
 
 

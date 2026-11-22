@@ -37,7 +37,6 @@ modules  +5 ~1 -1
 │       ├── firewall  (create)
 │       └── instance  (create)
 └── terraform_data.worker  (delete)
-no_changes  clean
 ordinary  +3 outputs=2
 ├── modules
 │   ├── a.example  (create)
@@ -64,7 +63,8 @@ whole_marks  +3 outputs=1
 └── outputs
     └── server_configs  (create)
 broken  FAILED: did not plan
+no_changes  no change
 
 Summary: 1 failed (broken);
          10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
-         1 clean (no_changes)
+         1 no change (no_changes)

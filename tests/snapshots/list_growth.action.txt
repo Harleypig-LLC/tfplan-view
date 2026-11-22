@@ -5,4 +5,4 @@ update  ~1
 └── list_growth  ~1
     └── terraform_data.db_users
 
-Summary: 0 failed; 1 with changes (+1 ~1); 0 clean
+Summary: 0 failed; 1 with changes (+1 ~1); 0 no change

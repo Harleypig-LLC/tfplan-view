@@ -6,4 +6,4 @@ whole_marks  +3 outputs=1
 └── outputs
     └── server_configs  (create)
 
-Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean
+Summary: 0 failed; 1 with changes (+3 outputs=1); 0 no change
