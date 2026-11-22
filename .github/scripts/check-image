@@ -13,7 +13,11 @@ set -euo pipefail
 image=${1:?usage: check-image IMAGE}
 root=$(git rev-parse --show-toplevel)
 fixtures=$root/tests/fixtures/plans
+errors=$(mktemp -d)
+name=check-image-$$
 failed=0
+
+trap 'docker rm --force "$name" > /dev/null 2>&1 || :; rm -rf "$errors"' EXIT
 
 #----------------------------------------------------------------------------
 fail() {
@@ -36,13 +40,17 @@ want=$(python3 -c 'import sys, tomllib
 print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' \
   "$root/pyproject.toml")
 
-got=$(run --version)
+# Every image call records its status rather than tripping set -e, so a
+# broken image still reports each check that failed.
+rc=0
+got=$(run --version 2> "$errors/version") || rc=$?
 
-if [[ $got == "tfplan-view $want" ]]; then
+if ((rc == 0)) && [[ $got == "tfplan-view $want" ]]; then
   pass "--version is $want, as pyproject.toml says"
 
 else
-  fail "--version printed '$got', expected 'tfplan-view $want'"
+  fail "--version exited $rc and printed '$got', expected 'tfplan-view $want'"
+  cat "$errors/version" >&2
 fi
 
 if run --help > /dev/null; then
@@ -64,12 +72,12 @@ fi
 
 # The image must render what the installed CLI renders, status included.
 image_rc=0
-image_out=$(run /plans 2> /dev/null) || image_rc=$?
+image_out=$(run /plans 2> "$errors/image") || image_rc=$?
 
 if command -v poetry > /dev/null; then
   host_rc=0
   host_out=$(cd "$root" && poetry run tfplan-view tests/fixtures/plans \
-    2> /dev/null) || host_rc=$?
+    2> "$errors/host") || host_rc=$?
 
   if [[ $image_out == "$host_out" ]] && ((image_rc == host_rc)); then
     pass "the fixture set renders as the installed CLI does (exit $host_rc)"
@@ -78,6 +86,10 @@ if command -v poetry > /dev/null; then
     fail "the fixture set differs from the installed CLI" \
       "(image exit $image_rc, CLI exit $host_rc)"
     diff <(printf '%s\n' "$host_out") <(printf '%s\n' "$image_out") >&2 || :
+    printf -- '--- installed CLI stderr:\n' >&2
+    cat "$errors/host" >&2
+    printf -- '--- image stderr:\n' >&2
+    cat "$errors/image" >&2
   fi
 
 else
@@ -85,13 +97,15 @@ else
 fi
 
 # With a writable root, nothing may be written either.
-name=check-image-$$
-trap 'docker rm --force "$name" > /dev/null 2>&1 || :' EXIT
 docker run --name "$name" -v "$fixtures:/plans:ro" "$image" /plans \
   > /dev/null 2>&1 || :
-changes=$(docker diff "$name")
+rc=0
+changes=$(docker diff "$name" 2>&1) || rc=$?
 
-if [[ -z $changes ]]; then
+if ((rc != 0)); then
+  fail "docker diff exited $rc: $changes"
+
+elif [[ -z $changes ]]; then
   pass "a run writes nothing (docker diff is empty)"
 
 else
