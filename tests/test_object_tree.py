@@ -76,8 +76,15 @@ def tree(*changes, outputs=(), detailed=False, group: GroupBy = "config", ascii=
     config = ConfigPlan(
         name="c", failed=False, changes=tuple(changes), outputs=tuple(outputs)
     )
+    # Shown, since these tests are about how the outputs node is drawn.
     text = render_tree(
-        [config], group=group, detailed=detailed, color=False, ascii=ascii, width=None
+        [config],
+        group=group,
+        detailed=detailed,
+        color=False,
+        ascii=ascii,
+        width=None,
+        outputs=True,
     )
 
     # Drop the summary line and the blank line before it.

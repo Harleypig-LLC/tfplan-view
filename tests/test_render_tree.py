@@ -51,12 +51,14 @@ def render(
     ascii=False,
     width: int | None = WIDTH,
     encoding: str | None = None,
+    outputs=True,
 ):
     return render_tree(
         configs,
         group=group,
         detailed=detailed,
         color=color,
+        outputs=outputs,
         ascii=ascii,
         width=width,
         encoding=encoding,
@@ -125,6 +127,114 @@ def test_every_snapshot_is_one_this_suite_writes():
     }
 
     assert {p.name for p in SNAPSHOTS.glob("*.txt")} == expected
+
+
+# --- output changes are left out of the tree unless asked for (#36) -------
+
+# The snapshots above are rendered with outputs shown, so they are what
+# --outputs must reproduce; the tests here cover the default.
+
+# The cases whose plans change an output; the rest must render unchanged.
+OUTPUT_CASES = [
+    name
+    for name in SNAPSHOT_CASES
+    if any(c.outputs for c in configs_for(name, "plans"))
+]
+
+
+def outputs_nodes(text: str) -> list[str]:
+    """Lines that open an ``outputs`` node, under either set of glyphs."""
+    return [ln for ln in text.splitlines() if re.search(r"(── |-- )outputs$", ln)]
+
+
+def test_the_cases_that_change_an_output_are_found():
+    # Without this the tests below could pass reading nothing.
+    assert {"all", "ordinary", "sensitive"} <= set(OUTPUT_CASES)
+    assert set(OUTPUT_CASES) < set(SNAPSHOT_CASES)
+
+
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+@pytest.mark.parametrize("group", GROUPS)
+@pytest.mark.parametrize("name", SNAPSHOT_CASES)
+def test_the_default_tree_has_no_outputs_node(name, group, detailed):
+    hidden = render(configs_for(name, "plans"), group, detailed, outputs=False)
+    snapshot = snapshot_path(name, group, detailed).read_text(encoding="utf-8")
+
+    assert outputs_nodes(hidden) == []
+
+    if name in OUTPUT_CASES:
+        assert outputs_nodes(snapshot), "the snapshot shows the outputs node"
+
+    else:
+        assert hidden == snapshot
+
+
+def test_render_tree_leaves_outputs_out_unless_asked():
+    configs = [load("sensitive")]
+    default = render_tree(configs, group="config", detailed=False, color=False)
+
+    assert outputs_nodes(default) == []
+    assert outputs_nodes(render(configs, outputs=True))
+
+
+SENSITIVE_DEFAULT = """\
+s  +1 ~3 -1 outputs=1
+├── terraform_data.created  (create)
+├── terraform_data.destroyed  (delete)
+├── terraform_data.in_list  (update)
+├── terraform_data.in_map  (update)
+└── terraform_data.top  (update)
+
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 clean
+"""
+
+
+def test_the_default_tree_of_a_plan_that_changes_an_output():
+    plan = load("sensitive").model_copy(update={"name": "s"})
+
+    assert render([plan], outputs=False) == SENSITIVE_DEFAULT
+
+
+@pytest.mark.parametrize("outputs", [False, True], ids=["default", "outputs"])
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+@pytest.mark.parametrize("group", GROUPS)
+def test_the_outputs_count_is_shown_either_way(group, detailed, outputs):
+    output = render([load("sensitive")], group, detailed, outputs=outputs)
+    # Under action grouping the config appears once per action, and the
+    # output's count is on the one under its own action.
+    config_lines = [ln for ln in output.splitlines() if "sensitive  " in ln]
+
+    assert any(ln.endswith(" outputs=1") for ln in config_lines)
+    assert "outputs=1)" in summary_text(output)
+
+
+def only_an_output() -> ConfigPlan:
+    plan = load("sensitive").model_copy(update={"name": "s", "changes": ()})
+
+    assert plan.outputs and not plan.changes and not plan.clean
+
+    return plan
+
+
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+def test_a_plan_changing_only_an_output_reads_as_changed_not_clean(detailed):
+    output = render([only_an_output()], "config", detailed, outputs=False)
+
+    assert output == (
+        "s  outputs=1\n\nSummary: 0 failed; 1 with changes (outputs=1); 0 clean\n"
+    )
+
+
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+def test_a_plan_changing_only_an_output_under_action_grouping(detailed):
+    output = render([only_an_output()], "action", detailed, outputs=False)
+
+    assert output == (
+        "update  outputs=1\n"
+        "└── s  outputs=1\n"
+        "\n"
+        "Summary: 0 failed; 1 with changes (outputs=1); 0 clean\n"
+    )
 
 
 # --- secrets ---------------------------------------------------------------

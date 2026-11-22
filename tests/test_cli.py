@@ -39,6 +39,7 @@ def test_defaults_are_tree_and_config():
     assert args.format == "tree"
     assert args.group == "config"
     assert not args.detailed
+    assert not args.outputs
     assert not args.interactive
     assert not args.no_color
     assert args.sources == ["a=b.json"]
@@ -52,6 +53,7 @@ def test_every_option_parses():
             "--group",
             "action",
             "--detailed",
+            "--outputs",
             "--interactive",
             "--no-color",
             "a=b.json",
@@ -62,7 +64,7 @@ def test_every_option_parses():
 
     assert args.format == "table"
     assert args.group == "action"
-    assert args.detailed and args.interactive and args.no_color
+    assert args.detailed and args.outputs and args.interactive and args.no_color
     assert args.sources == ["a=b.json", "c=!", "plans"]
 
 
@@ -235,6 +237,43 @@ def test_group_and_detailed_reach_the_renderer(capsys):
 
     assert out.startswith("create  +5\n")
     assert 'name = "b.example"' in out
+
+
+# --- output changes in the tree (#36) ---------------------------------------
+
+
+def test_help_documents_outputs(capsys):
+    _, out, _ = run(capsys, "--help")
+    text = " ".join(out.split())
+
+    assert "--outputs show output changes in the tree" in text
+    assert "counted (outputs=N)" in text
+
+
+def test_the_tree_leaves_outputs_out_by_default(capsys):
+    status, out, _ = run(capsys, f"s={FIXTURE_PLANS}/sensitive.json")
+
+    assert status == EXIT_OK
+    assert out.startswith("s  +1 ~3 -1 outputs=1\n")
+    assert "└── outputs" not in out
+    assert "secret_out" not in out
+    assert "(+1 ~3 -1 outputs=1)" in out
+
+
+def test_outputs_reaches_the_tree(capsys):
+    _, out, _ = run(capsys, "--outputs", f"s={FIXTURE_PLANS}/sensitive.json")
+
+    assert "└── outputs\n    └── secret_out  (update)\n" in out
+
+
+def test_outputs_leaves_the_table_unchanged(capsys):
+    # The table always lists output rows; the flag is the tree's alone.
+    plan = f"s={FIXTURE_PLANS}/sensitive.json"
+    _, without, _ = run(capsys, "--format", "table", plan)
+    _, with_flag, _ = run(capsys, "--format", "table", "--outputs", plan)
+
+    assert with_flag == without
+    assert "output.secret_out" in without
 
 
 def test_ascii_reaches_the_renderer(capsys):

@@ -14,8 +14,10 @@ key and one level more, with the actions it rolls up::
 A node that rolls up several changes counts them, as ``(create`` followed
 by a multiplication sign and the count.
 
-Detailed hangs the values under each change. What a node is, and what it
-shows, is :mod:`tfplan_view.object_tree`'s; this module only draws it.
+Detailed hangs the values under each change. Output changes are left out
+of the tree unless asked for, though every count still includes them. What
+a node is, and what it shows, is :mod:`tfplan_view.object_tree`'s; this
+module only draws it.
 """
 
 from __future__ import annotations
@@ -68,11 +70,16 @@ def render_tree(
     group: GroupBy,
     detailed: bool,
     color: bool,
+    outputs: bool = False,
     ascii: bool = False,
     width: int | None = DEFAULT_WIDTH,
     encoding: str | None = None,
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
+
+    ``outputs`` false leaves the ``outputs`` node out of the tree; the
+    config lines and the summary line count output changes either way, so
+    a config whose only change is an output still reads ``outputs=N``.
 
     A node's parenthesised part that would run past ``width`` terminal
     columns wraps at its separators, its continuation lines indented under
@@ -90,7 +97,7 @@ def render_tree(
     lines: list[str] = []
 
     for top in group_configs(configs, group):
-        label, children = _group_node(top, detailed, style, crowded, arrow)
+        label, children = _group_node(top, detailed, outputs, style, crowded, arrow)
         lines.append(encodable(label, encoding))
         _draw(children, "", glyphs, style, times, width, encoding, lines)
 
@@ -190,6 +197,7 @@ def _note(note: Sequence[str]) -> str:
 def _group_node(
     top: Group,
     detailed: bool,
+    show_outputs: bool,
     style: Style,
     crowded: dict[str, set[tuple[object, ...]]],
     arrow: str,
@@ -204,7 +212,9 @@ def _group_node(
             return _join(name, style("clean", DIM)), []
 
         changes = tuple(c for b in top.buckets for c in b.changes)
-        outputs = tuple(o for b in top.buckets for o in b.outputs)
+        outputs = (
+            tuple(o for b in top.buckets for o in b.outputs) if show_outputs else ()
+        )
         children = object_tree(
             changes,
             outputs,
@@ -216,7 +226,10 @@ def _group_node(
         return _join(name, style.counts(top.counts)), children
 
     action = top.buckets[0].action
-    children = [_bucket_node(b, detailed, style, crowded, arrow) for b in top.buckets]
+    children = [
+        _bucket_node(b, detailed, show_outputs, style, crowded, arrow)
+        for b in top.buckets
+    ]
 
     return _join(style.action(action), style.counts(top.counts)), children
 
@@ -224,6 +237,7 @@ def _group_node(
 def _bucket_node(
     bucket: Bucket,
     detailed: bool,
+    show_outputs: bool,
     style: Style,
     crowded: dict[str, set[tuple[object, ...]]],
     arrow: str,
@@ -231,7 +245,7 @@ def _bucket_node(
     label = _join(style(printable(bucket.config), BOLD), style.counts(bucket.counts))
     children = object_tree(
         bucket.changes,
-        bucket.outputs,
+        bucket.outputs if show_outputs else (),
         crowded=crowded[bucket.config],
         detailed=detailed,
         with_action=False,

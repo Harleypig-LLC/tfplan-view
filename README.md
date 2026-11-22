@@ -40,8 +40,8 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--explain-masking] [--no-color] [--ascii]
-            [--no-wrap | --width N] SOURCE...
+            [--outputs] [--interactive] [--explain-masking] [--no-color]
+            [--ascii] [--no-wrap | --width N] SOURCE...
 ```
 
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
@@ -60,6 +60,12 @@ names and values never wrap. Output that is not a terminal is never wrapped, lik
 misses a wrapped address. `--no-wrap` turns wrapping off on a terminal
 too, and `--width N` wraps to `N` columns whether or not stdout is a
 terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
+
+`--outputs` shows output changes in the tree, under an `outputs` node.
+Without it the tree leaves them out, and counts them: the config line and
+the summary line carry `outputs=N` either way, so a config whose only
+change is an output reads `outputs=1`, never `clean`. The table and
+`--interactive` always show outputs and ignore the flag.
 
 `--interactive` opens a tree in a terminal interface, with keys to switch
 grouping and detail; see [`docs/interactive.md`](docs/interactive.md). It
@@ -238,9 +244,7 @@ s  +1 ~3 -1 outputs=1
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
 ├── terraform_data.in_map  (update)
-├── terraform_data.top  (update)
-└── outputs
-    └── secret_out  (update)
+└── terraform_data.top  (update)
 quiet  clean
 broken  FAILED: did not plan
 
@@ -266,7 +270,24 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
   `forgets old`, `importing`, `from <old address>` for a move, `deposed
   <id>`, and an `other` change's own actions. `no-op` and `read` changes
   are left out.
-- **Outputs** sit last, under an `outputs` node, by name.
+- **Outputs** are counted on the config line (`outputs=1` above) and
+  left out of the tree. `--outputs` puts them last, under an `outputs`
+  node, by name (`tfplan-view --width 80 --outputs s=sensitive.json`):
+
+  ```text
+  s  +1 ~3 -1 outputs=1
+  ├── terraform_data.created  (create)
+  ├── terraform_data.destroyed  (delete)
+  ├── terraform_data.in_list  (update)
+  ├── terraform_data.in_map  (update)
+  ├── terraform_data.top  (update)
+  └── outputs
+      └── secret_out  (update)
+  ```
+
+  An output says how a config's results changed rather than what
+  infrastructure changes, but another config reading it through remote
+  state can change on its next apply, which is why the count stays.
 
 The default view stops at the top-level module call, its key if it has
 one, and one level more; everything deeper rolls up into that line, its
