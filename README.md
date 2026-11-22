@@ -261,9 +261,10 @@ What it cannot catch:
 ## Container
 
 An image is published to `ghcr.io/harleypig-llc/tfplan-view` for every
-release, tagged with the version and `latest`. It carries the `tui` extra,
-runs as a non-root user, and holds no plan data. Mount the plans
-directory at `/plans`, read-only, because plans hold secrets:
+release, tagged with the version. `latest` follows stable releases only;
+a pre-release such as `1.2.0-rc1` gets its version tag alone. It carries
+the `tui` extra, runs as a non-root user, and holds no plan data. Mount
+the plans directory at `/plans`, read-only, because plans hold secrets:
 
 ```sh
 docker run --rm --read-only -v "$PWD/plans:/plans:ro" \

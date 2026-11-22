@@ -48,17 +48,16 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # A tag that disagrees with pyproject.toml would publish one version
-      # under another's name.
-      - name: Check the tag matches the version
+      # under another's name. A pre-release tag never moves `latest`.
+      - name: Choose the image tags
+        id: tags
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [[ $TAG != "v$VERSION" ]]; then
-            echo "::error::tag $TAG does not match pyproject.toml version $VERSION"
-            exit 1
-          fi
+          tags=$(.github/scripts/image-tags "$TAG" "$VERSION" | paste -sd ' ')
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
       - name: Build
         env:
@@ -112,7 +111,7 @@ jobs:
           if-no-files-found: error
 
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      tags: ${{ steps.tags.outputs.tags }}
 
   # Publishes the image the build job checked and scanned, never a rebuild,
   # so this job runs no repository code and is the only one that can write
@@ -139,16 +138,19 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
+      # TAGS is image-tags' output: the version first, then `latest` for a
+      # stable release only.
       - name: Push
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          TAGS: ${{ needs.build.outputs.tags }}
         run: |
-          for tag in "$VERSION" latest; do
+          read -ra tags <<< "$TAGS"
+          for tag in "${tags[@]}"; do
             docker tag tfplan-view:ci "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
-          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
-          echo "Published \`$digest\` as \`$VERSION\` and \`latest\`." >> "$GITHUB_STEP_SUMMARY"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}")
+          echo "Published \`$digest\` as \`${tags[*]}\`." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Log out
         if: always()
