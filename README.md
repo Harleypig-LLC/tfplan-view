@@ -47,7 +47,11 @@ tfplan-view [--format tree|table] [--group config|action] [--detailed]
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
 coloured only on a terminal, never with `--no-color` or a non-empty
 `NO_COLOR`. `--ascii` draws the tree with ASCII instead of box-drawing
-characters.
+characters, and so does a stdout whose encoding cannot write them; any
+other character it cannot encode is written as a backslash escape. A
+bracket list wraps to the terminal's width (80 columns when stdout is not
+a terminal), its continuation lines indented under the bracket. Output cut
+short by its reader (`| head`) ends quietly, exit 0.
 
 | `SOURCE` | Meaning |
 |----------|---------|
@@ -116,7 +120,8 @@ m  +5 ~1 -1
 └── delete  [worker[2]]
 s  +1 ~3 -1 outputs=1
 ├── create  [created]
-├── update  [in_list: input, output; in_map: input, output; top: input, output; output.secret_out]
+├── update  [in_list: input, output; in_map: input, output; top: input, output;
+│            output.secret_out]
 └── delete  [destroyed]
 quiet  clean
 broken  FAILED: did not plan
@@ -159,9 +164,12 @@ update  ~1
 ```
 
 It leaves out `null`, `""`, `[]`, `{}` and anything unknown until apply,
-at any depth. A masked value is shown as `(sensitive)`. Strings are shown
-JSON-quoted, and control characters in any plan text are escaped, so a
-value cannot add a line or send the terminal an escape sequence.
+at any depth. A masked value is shown bare, as `(sensitive)`, and a
+masked map key as `[(sensitive)#1]`; every string from the plan is quoted,
+so a plan that holds the text `(sensitive)` shows `"(sensitive)"`.
+Control, format and surrogate characters in any plan text are escaped
+(`\n`, `\x9b`, `\u202e`, `\U000e0041`), and a backslash is doubled, so
+a value or key cannot add a line or send the terminal an escape sequence.
 
 ### Terraform and OpenTofu
 
