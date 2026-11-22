@@ -64,13 +64,14 @@ terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
 `--outputs` shows output changes in the tree, under an `outputs` node.
 Without it the tree leaves them out, and counts them: the config line and
 the summary line carry `outputs=N` either way, so a config whose only
-change is an output reads `outputs=1`, never `clean`. The table and
-`--interactive` always show outputs and ignore the flag.
+change is an output reads `outputs=1`, never `no change`. The table
+always shows outputs and ignores the flag; `--interactive` starts with
+them shown, and its `o` key shows or hides them.
 
-`--interactive` opens a tree in a terminal interface, with keys to switch
-grouping and detail; see [`docs/interactive.md`](docs/interactive.md). It
-still nests by module address with resources listed by name, the layout
-the printed tree had before the object-path tree below.
+`--interactive` opens the tree in a terminal interface, folded to one line
+per config, with keys to switch the grouping and show the outputs; see
+[`docs/interactive.md`](docs/interactive.md). It shows what the printed
+tree shows with `--detailed`, whether or not `--detailed` is given.
 It shows the tree only, so `--interactive --format table` is a usage
 error. Without the `tui` extra it exits 2 and names the command that
 installs it. The plans are read first, so unreadable input still exits 1.
@@ -83,7 +84,7 @@ output, so `--interactive --explain-masking` is a usage error.
 | `SOURCE` | Meaning |
 |----------|---------|
 | `NAME=PATH` | plan JSON from `terraform show -json` (or `tofu show -json`) |
-| `NAME=!` | that config failed to plan: rendered as failed, never as clean |
+| `NAME=!` | that config failed to plan: rendered as failed, never as `no change` |
 | `DIR` | each `DIR/<name>.json` is a plan; `DIR/<name>.failed` marks a failure |
 
 Every plan must be the JSON `show -json` prints, never the saved plan file
@@ -139,34 +140,33 @@ config that failed to plan, at 80 columns (`tfplan-view --format table
 broken=!`):
 
 ```text
-┌────────┬─────────┬────────────────┬─────────────────────────────┬────────────┐
-│ CONFIG │ ACTION  │ TYPE           │ ADDRESS                     │ DETAIL     │
-├────────┼─────────┼────────────────┼─────────────────────────────┼────────────┤
-│ f      │ replace │ random_id      │ random_id.imported_replaced │ (-/+,      │
-│        │         │                │                             │ importing) │
-│        │         │                │                             │ b64_std,   │
-│        │         │                │                             │ b64_url,   │
-│        │         │                │                             │ dec, hex,  │
-│        │         │                │                             │ id,        │
-│        │         │                │                             │ keepers    │
-│ f      │ import  │ random_id      │ random_id.imported          │            │
-│ f      │ forget  │ terraform_data │ terraform_data.forgotten    │            │
-│ s      │ create  │ terraform_data │ terraform_data.created      │            │
-│ s      │ update  │ terraform_data │ terraform_data.in_list      │ input,     │
-│        │         │                │                             │ output     │
-│ s      │ update  │ terraform_data │ terraform_data.in_map       │ input,     │
-│        │         │                │                             │ output     │
-│ s      │ update  │ terraform_data │ terraform_data.top          │ input,     │
-│        │         │                │                             │ output     │
-│ s      │ update  │                │ output.secret_out           │            │
-│ s      │ delete  │ terraform_data │ terraform_data.destroyed    │            │
-│ quiet  │ clean   │                │                             │            │
-│ broken │ FAILED  │                │                             │            │
-└────────┴─────────┴────────────────┴─────────────────────────────┴────────────┘
+┌────────┬───────────┬────────────────┬────────────────────┬───────────────────┐
+│ CONFIG │ ACTION    │ TYPE           │ ADDRESS            │ DETAIL            │
+├────────┼───────────┼────────────────┼────────────────────┼───────────────────┤
+│ f      │ replace   │ random_id      │ random_id.         │ (-/+, importing)  │
+│        │           │                │ imported_replaced  │ b64_std, b64_url, │
+│        │           │                │                    │ dec, hex, id,     │
+│        │           │                │                    │ keepers           │
+│ f      │ import    │ random_id      │ random_id.imported │                   │
+│ f      │ forget    │ terraform_data │ terraform_data.    │                   │
+│        │           │                │ forgotten          │                   │
+│ s      │ create    │ terraform_data │ terraform_data.    │                   │
+│        │           │                │ created            │                   │
+│ s      │ update    │ terraform_data │ terraform_data.    │ input, output     │
+│        │           │                │ in_list            │                   │
+│ s      │ update    │ terraform_data │ terraform_data.    │ input, output     │
+│        │           │                │ in_map             │                   │
+│ s      │ update    │ terraform_data │ terraform_data.top │ input, output     │
+│ s      │ update    │                │ output.secret_out  │                   │
+│ s      │ delete    │ terraform_data │ terraform_data.    │                   │
+│        │           │                │ destroyed          │                   │
+│ quiet  │ no change │                │                    │                   │
+│ broken │ FAILED    │                │                    │                   │
+└────────┴───────────┴────────────────┴────────────────────┴───────────────────┘
 
 Summary: 1 failed (broken);
          2 with changes (+1 ~3 -/+1 -1 import=1 forget=1 outputs=1);
-         1 clean (quiet)
+         1 no change (quiet)
 ```
 
 `ADDRESS` is the full address, as `terraform state show` takes it; an
@@ -176,7 +176,7 @@ replace changes, never their values. Rows run in the order of the
 grouping, config then action with `--group config` and action then config
 with `--group action`, and within that by address, module path first and
 an index by number. Configs keep the order they were given in, and actions
-the tree's order. A failed or clean config is a row of its own under
+the tree's order. A failed or no-change config is a row of its own under
 `--group config`, and only in the summary line under `--group action`.
 
 When the table is wider than the width it wraps to, `DETAIL` narrows
@@ -245,15 +245,17 @@ s  +1 ~3 -1 outputs=1
 ├── terraform_data.in_list  (update)
 ├── terraform_data.in_map  (update)
 └── terraform_data.top  (update)
-quiet  clean
 broken  FAILED: did not plan
+quiet  no change
 
-Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1); 1 clean (quiet)
+Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1);
+         1 no change (quiet)
 ```
 
-Each config line carries its counts: `+` create, `~` update, `-/+`
-replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
-`outputs=`, leaving out zeros. Under it is the object its addresses make:
+Configs with changes come first, in the order they were given; the failed
+and no-change ones follow together, by name. Each config line carries its
+counts: `+` create, `~` update, `-/+` replace, `-` delete, then `move=`,
+`import=`, `forget=`, `other=` and `outputs=`, leaving out zeros. Under it is the object its addresses make:
 
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
@@ -306,8 +308,8 @@ failure never reads as "no changes".
 `--group action` puts the actions on top with each config under them,
 carrying that action's count, and the same object path under each config.
 A node there does not repeat the action, but keeps its flags and its
-count: `disks  (×2)`. Failed and clean configs appear only in the summary
-line.
+count: `disks  (×2)`. Failed and no-change configs appear only in the
+summary line.
 
 `--detailed` hangs the values under each change. A create shows its
 planned values; an update or a replace shows only what changes
@@ -432,9 +434,9 @@ output never shows: versions, the provider registry host, and Terraform's
 ### Actions
 
 Each config is shown as one of three states: **failed** (given as `NAME=!`
-or `DIR/<name>.failed`, or a plan whose `errored` is true), **clean** (it
-planned and nothing changes), or its changes. A failure never reads as
-clean.
+or `DIR/<name>.failed`, or a plan whose `errored` is true), **no change**
+(it planned and nothing changes), or its changes. A failure never reads as
+no change.
 
 | Action | From the plan's `actions` |
 |--------|---------------------------|
