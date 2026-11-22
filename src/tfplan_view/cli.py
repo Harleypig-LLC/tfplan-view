@@ -22,6 +22,10 @@ SOURCE is one of:
   NAME=!      that config failed to plan (rendered as failed, never as clean)
   DIR         each DIR/<name>.json is a plan; DIR/<name>.failed marks a failure
 
+Every plan is the JSON `show -json` prints, not the saved plan file from
+`terraform plan -out=tfplan`. Convert one first:
+  terraform show -json tfplan > tfplan.json   (or: tofu show -json tfplan)
+
 exit status:
   0  rendered
   1  unreadable or invalid input

@@ -64,6 +64,7 @@ def test_help_exits_zero_and_documents_the_contract(capsys):
     assert "DIR/<name>.failed" in out
     assert "--format {tree,table}" in out
     assert "--group {config,action}" in out
+    assert "terraform show -json tfplan > tfplan.json" in out
 
 
 def test_version(capsys):

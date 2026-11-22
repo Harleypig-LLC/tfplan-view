@@ -8,6 +8,11 @@ config in one place, grouped by config or by action. It is layout-agnostic:
 the caller, usually a repository's own wrapper script, creates the plan
 JSON, passes it in and cleans it up afterwards. `tfplan-view` only reads.
 
+It reads **only that JSON**. It does not read a saved plan file, the
+binary (zip) file `terraform plan -out=tfplan` writes; convert one first
+with `terraform show -json tfplan > tfplan.json`. Support for saved plan
+files is tracked in #13.
+
 **Status:** the package, the command line, input validation and the change
 model are in place. Rendering is not implemented yet, so a valid invocation
 reads, checks and models every plan, then exits 1 saying so.
@@ -44,6 +49,15 @@ Defaults: `--format tree`, `--group config`.
 | `NAME=PATH` | plan JSON from `terraform show -json` (or `tofu show -json`) |
 | `NAME=!` | that config failed to plan: rendered as failed, never as clean |
 | `DIR` | each `DIR/<name>.json` is a plan; `DIR/<name>.failed` marks a failure |
+
+Every plan must be the JSON `show -json` prints, never the saved plan file
+itself; a saved plan file is refused with exit 1. Convert it first:
+
+```sh
+terraform show -json tfplan > tfplan.json   # or: tofu show -json tfplan
+```
+
+Reading saved plan files directly is tracked in #13.
 
 An argument containing `=` is `NAME=PATH` or `NAME=!`; anything else is a
 directory. Only the first `=` splits, so `NAME=a=b.json` reads the file
