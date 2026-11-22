@@ -34,11 +34,14 @@ def by_address(config: ConfigPlan) -> dict:
 
 
 def serialised(config: ConfigPlan) -> str:
-    """Every form a renderer could reach: repr and both Pydantic dumps."""
-    return (
-        repr(config)
-        + json.dumps(config.model_dump(), default=str)
-        + config.model_dump_json()
+    """Every form a renderer could reach: repr and both Pydantic dumps of
+    the config and of every model inside it."""
+    models = [config, *config.changes, *config.outputs]
+    models += [change.address for change in config.changes]
+
+    return "".join(
+        repr(m) + json.dumps(m.model_dump(), default=str) + m.model_dump_json()
+        for m in models
     )
 
 
