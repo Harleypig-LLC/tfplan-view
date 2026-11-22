@@ -13,9 +13,10 @@ binary (zip) file `terraform plan -out=tfplan` writes; convert one first
 with `terraform show -json tfplan > tfplan.json`. Support for saved plan
 files is tracked in #13.
 
-**Status:** the package, the command line, input validation and the change
-model are in place. Rendering is not implemented yet, so a valid invocation
-reads, checks and models every plan, then exits 1 saying so.
+**Status:** the tree output (`--format tree`, compact and `--detailed`,
+both groupings) is in place. The table (`--format table`, #6) and the
+interactive interface (`--interactive`, #8) are not built yet; asking for
+either exits 2 saying so.
 
 ## Install
 
@@ -40,10 +41,17 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--no-color] SOURCE...
+            [--interactive] [--no-color] [--ascii] SOURCE...
 ```
 
-Defaults: `--format tree`, `--group config`.
+Defaults: `--format tree`, `--group config`. Output goes to stdout and is
+coloured only on a terminal, never with `--no-color` or a non-empty
+`NO_COLOR`. `--ascii` draws the tree with ASCII instead of box-drawing
+characters, and so does a stdout whose encoding cannot write them; any
+other character it cannot encode is written as a backslash escape. A
+bracket list wraps to the terminal's width (80 columns when stdout is not
+a terminal), its continuation lines indented under the bracket. Output cut
+short by its reader (`| head`) ends quietly, exit 0.
 
 | `SOURCE` | Meaning |
 |----------|---------|
@@ -74,8 +82,9 @@ config name may appear only once across all sources.
 Exit 1 covers a missing or unreadable file, a saved plan file, a file that
 is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
 `DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
-malformed `SOURCE`, an unknown option or value, and a config name given
-twice.
+malformed `SOURCE`, an unknown option or value, a config name given
+twice, and an output that is not built yet (`--format table`,
+`--interactive`).
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:
@@ -94,6 +103,84 @@ tfplan-view "$tmp"
 ```
 
 ## What it shows
+
+Three plans from the test fixtures and a config that failed to plan
+(`tfplan-view m=modules.json s=sensitive.json quiet=no_changes.json
+broken=!`):
+
+```text
+m  +5 ~1 -1
+├── create
+│   └── hosts
+│       └── b.example  [boot_disk, firewall, instance]
+│           └── disks  [disk[0], disk[1]]
+├── update
+│   └── hosts
+│       └── a.example  [instance: input, output]
+└── delete  [worker[2]]
+s  +1 ~3 -1 outputs=1
+├── create  [created]
+├── update  [in_list: input, output; in_map: input, output; top: input, output;
+│            output.secret_out]
+└── delete  [destroyed]
+quiet  clean
+broken  FAILED: did not plan
+
+Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1); 1 clean (quiet)
+```
+
+Each config line carries its counts: `+` create, `~` update, `-/+`
+replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
+`outputs=`, leaving out zeros. Under it come its actions, then its module
+path: a module call's name, and a `for_each` or `count` key as a level of
+its own. A level's resources are in brackets by name and index, qualified
+by type only where two would share a name; an output is `output.<name>`.
+An update or replace names the attributes it changes, never their values.
+Flags follow the name in parentheses: `-/+` or `+/-` on every replace,
+`forgets old`, `importing`, `from <old address>` for a move, `deposed
+<id>`, and an `other` change's own actions. Entries are separated by `;`
+when any of them carries flags or attributes, else by `,`.
+
+The summary line always names the failed configs, even as `0 failed`, so a
+failure never reads as "no changes".
+
+`--group action` puts the actions on top with each config under them,
+carrying that action's count. Failed and clean configs then appear only in
+the summary line.
+
+`--detailed` puts each resource on its own line, with its known planned
+values under it as `path = value`:
+
+```text
+update  ~1
+└── m  ~1
+    └── hosts
+        └── a.example
+            └── instance: input, output
+                ├── id = "00000000-0000-4000-8000-000000000005"
+                ├── input.name = "a.example"
+                ├── input.tags[0] = "web"
+                └── input.tags[1] = "db"
+```
+
+It leaves out `null`, `""`, `[]`, `{}` and anything unknown until apply,
+at any depth. A masked value is shown bare, as `(sensitive)`, and a
+masked map key as `[(sensitive)#1]`; every string from the plan is quoted,
+so a plan that holds the text `(sensitive)` shows `"(sensitive)"`.
+Control, format and surrogate characters in any plan text are escaped
+(`\n`, `\x9b`, `\u202e`, `\U000e0041`), and a backslash is doubled, so
+a value or key cannot add a line or send the terminal an escape sequence.
+
+### Terraform and OpenTofu
+
+OpenTofu plans (`tofu show -json`) render byte-for-byte the same as the
+Terraform plans of the same configs, in every view; the tests check this
+for every fixture. The fields that differ between the tools are ones the
+output never shows: versions, the provider registry host, and Terraform's
+`terraform_data.store` attribute, which is `null` there and so left out of
+`--detailed` like any other `null`.
+
+### Actions
 
 Each config is shown as one of three states: **failed** (given as `NAME=!`
 or `DIR/<name>.failed`, or a plan whose `errored` is true), **clean** (it

@@ -1,0 +1,17 @@
+forget_import  -/+1 import=1 forget=1
+├── replace
+│   └── imported_replaced (-/+, importing): b64_std, b64_url, dec, hex, id, keepers
+│       ├── byte_length = 6
+│       └── keepers.k = "v"
+├── import
+│   └── imported
+│       ├── b64_std = "p+9hUg=="
+│       ├── b64_url = "p-9hUg"
+│       ├── byte_length = 4
+│       ├── dec = "2817483090"
+│       ├── hex = "a7ef6152"
+│       └── id = "p-9hUg"
+└── forget
+    └── forgotten
+
+Summary: 0 failed; 1 with changes (-/+1 import=1 forget=1); 0 clean

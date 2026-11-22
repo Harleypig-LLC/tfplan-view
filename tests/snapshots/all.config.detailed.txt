@@ -1,0 +1,116 @@
+empty_unknown  +3 ~2 outputs=2
+├── create
+│   ├── created
+│   │   └── input.known = "visible"
+│   ├── empty_content
+│   │   ├── directory_permission = "0777"
+│   │   ├── file_permission = "0777"
+│   │   ├── filename = "./empty.txt"
+│   │   └── sensitive_content = (sensitive)
+│   ├── pending
+│   │   └── byte_length = 4
+│   ├── output.empty_out
+│   └── output.unknown_out
+└── update
+    ├── becomes_unknown: input, output
+    │   └── id = "00000000-0000-4000-8000-000000000001"
+    └── empties_updated: input, output
+        ├── id = "00000000-0000-4000-8000-000000000002"
+        └── input.known = "v2"
+every_action  +1 ~1 -/+3 -1 move=1
+├── create
+│   └── created
+│       └── input = "new"
+├── update
+│   └── updated: input, output
+│       ├── id = "00000000-0000-4000-8000-000000000003"
+│       └── input = "v2"
+├── replace
+│   ├── replaced (-/+): id, output, triggers_replace
+│   │   ├── input = "kept"
+│   │   └── triggers_replace = "r2"
+│   ├── replaced_cbd (+/-): id, output, triggers_replace
+│   │   ├── input = "kept"
+│   │   └── triggers_replace = "r2"
+│   └── replaced_file (-/+): content, content_base64sha256, content_base64sha512, content_md5, content_sha1, content_sha256, content_sha512, id
+│       ├── content = "second\n"
+│       ├── directory_permission = "0777"
+│       ├── file_permission = "0777"
+│       ├── filename = "./replaced.txt"
+│       └── sensitive_content = (sensitive)
+├── delete
+│   └── destroyed
+└── move
+    └── renamed_new (from terraform_data.renamed_old)
+        ├── id = "00000000-0000-4000-8000-000000000001"
+        ├── input = "moved"
+        └── output = "moved"
+forget_import  -/+1 import=1 forget=1
+├── replace
+│   └── imported_replaced (-/+, importing): b64_std, b64_url, dec, hex, id, keepers
+│       ├── byte_length = 6
+│       └── keepers.k = "v"
+├── import
+│   └── imported
+│       ├── b64_std = "p+9hUg=="
+│       ├── b64_url = "p-9hUg"
+│       ├── byte_length = 4
+│       ├── dec = "2817483090"
+│       ├── hex = "a7ef6152"
+│       └── id = "p-9hUg"
+└── forget
+    └── forgotten
+modules  +5 ~1 -1
+├── create
+│   └── hosts
+│       └── b.example
+│           ├── boot_disk
+│           │   └── input = "b.example-boot"
+│           ├── firewall
+│           │   └── input = "b.example-fw"
+│           ├── instance
+│           │   ├── input.name = "b.example"
+│           │   └── input.tags[0] = "web"
+│           └── disks
+│               ├── disk[0]
+│               │   ├── input.index = 0
+│               │   └── input.size = 10
+│               └── disk[1]
+│                   ├── input.index = 1
+│                   └── input.size = 10
+├── update
+│   └── hosts
+│       └── a.example
+│           └── instance: input, output
+│               ├── id = "00000000-0000-4000-8000-000000000005"
+│               ├── input.name = "a.example"
+│               ├── input.tags[0] = "web"
+│               └── input.tags[1] = "db"
+└── delete
+    └── worker[2]
+no_changes  clean
+sensitive  +1 ~3 -1 outputs=1
+├── create
+│   └── created
+│       └── input.nested.deeper[0] = (sensitive)
+├── update
+│   ├── in_list: input, output
+│   │   ├── id = "00000000-0000-4000-8000-000000000001"
+│   │   ├── input[0].name = "first"
+│   │   ├── input[0].token = (sensitive)
+│   │   ├── input[1].name = "second"
+│   │   └── input[1].token = "visible-list-value"
+│   ├── in_map: input, output
+│   │   ├── id = "00000000-0000-4000-8000-000000000002"
+│   │   ├── input.plain = "visible-map-value"
+│   │   └── input.secret = (sensitive)
+│   ├── top: input, output
+│   │   ├── id = "00000000-0000-4000-8000-000000000003"
+│   │   └── input = (sensitive)
+│   └── output.secret_out
+│       └── (sensitive)
+└── delete
+    └── destroyed
+broken  FAILED: did not plan
+
+Summary: 1 failed (broken); 5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3); 1 clean (no_changes)

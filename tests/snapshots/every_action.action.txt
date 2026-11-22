@@ -1,0 +1,16 @@
+create  +1
+└── every_action  +1  [created]
+update  ~1
+└── every_action  ~1  [updated: input, output]
+replace  -/+3
+└── every_action  -/+3  [replaced (-/+): id, output, triggers_replace;
+                         replaced_cbd (+/-): id, output, triggers_replace;
+                         replaced_file (-/+): content, content_base64sha256,
+                         content_base64sha512, content_md5, content_sha1,
+                         content_sha256, content_sha512, id]
+delete  -1
+└── every_action  -1  [destroyed]
+move  move=1
+└── every_action  move=1  [renamed_new (from terraform_data.renamed_old)]
+
+Summary: 0 failed; 1 with changes (+1 ~1 -/+3 -1 move=1); 0 clean

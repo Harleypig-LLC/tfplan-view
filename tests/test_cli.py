@@ -1,10 +1,20 @@
+import io
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from tfplan_view import __version__
-from tfplan_view.cli import EXIT_INPUT, EXIT_USAGE, build_parser, main
+from tfplan_view.cli import (
+    EXIT_INPUT,
+    EXIT_OK,
+    EXIT_USAGE,
+    build_parser,
+    main,
+    output_width,
+    use_color,
+)
 
 
 def run(capsys, *argv):
@@ -202,19 +212,89 @@ def test_one_bad_plan_among_good_ones_exits_1(capsys, tmp_path, write_plan):
     assert "bad:" in err
 
 
-# --- rendering stub --------------------------------------------------------
+# --- rendering -------------------------------------------------------------
+
+FIXTURE_PLANS = Path(__file__).parent / "fixtures" / "plans"
 
 
-def test_valid_input_reaches_the_rendering_stub(capsys, tmp_path, write_plan):
-    path = write_plan("servers.json")
+def test_valid_input_renders_the_tree_and_exits_0(capsys):
+    status, out, err = run(capsys, str(FIXTURE_PLANS), "broken=!")
 
-    status, out, err = run(capsys, f"servers={path}", "domains=!")
+    assert status == EXIT_OK
+    assert err == ""
+    assert out.startswith("empty_unknown  +3 ~2 outputs=2\n")
+    assert out.endswith("; 1 clean (no_changes)\n")
+    assert "Summary: 1 failed (broken);" in out
 
-    # Nothing on stdout: an empty render must never read as a clean plan.
-    assert status == EXIT_INPUT
+
+def test_group_and_detailed_reach_the_renderer(capsys):
+    _, out, _ = run(
+        capsys, "--group", "action", "--detailed", f"m={FIXTURE_PLANS}/modules.json"
+    )
+
+    assert out.startswith("create  +5\n")
+    assert 'input.name = "b.example"' in out
+
+
+def test_ascii_reaches_the_renderer(capsys):
+    _, out, _ = run(capsys, "--ascii", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "|-- create" in out
+
+
+@pytest.mark.parametrize(
+    ("argv", "issue"),
+    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
+    ids=["table", "interactive"],
+)
+def test_unbuilt_outputs_exit_2_and_print_nothing(capsys, argv, issue):
+    status, out, err = run(capsys, *argv, f"m={FIXTURE_PLANS}/modules.json")
+
+    assert status == EXIT_USAGE
     assert out == ""
-    assert "read 2 plan(s)" in err
-    assert "not implemented" in err
+    assert f"not implemented yet ({issue})" in err
+
+
+def test_no_colour_when_stdout_is_not_a_terminal(capsys, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    _, out, _ = run(capsys, f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "\x1b" not in out
+
+
+@pytest.mark.parametrize(
+    ("tty", "no_color_flag", "env", "expected"),
+    [
+        (True, False, None, True),
+        (False, False, None, False),
+        (True, True, None, False),
+        (True, False, "1", False),
+        (True, False, "", True),
+    ],
+    ids=["tty", "not-a-tty", "--no-color", "NO_COLOR", "empty-NO_COLOR"],
+)
+def test_use_color(monkeypatch, tty, no_color_flag, env, expected):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: tty, raising=False)
+
+    if env is None:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+
+    else:
+        monkeypatch.setenv("NO_COLOR", env)
+
+    assert use_color(no_color_flag) is expected
+
+
+def test_a_terminal_gets_colour(capsys, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr("tfplan_view.cli.use_color", lambda no_color: not no_color)
+
+    _, out, _ = run(capsys, f"m={FIXTURE_PLANS}/modules.json")
+    _, plain, _ = run(capsys, "--no-color", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "\x1b[" in out
+    assert "\x1b" not in plain
 
 
 # --- the console entry point -----------------------------------------------
@@ -230,3 +310,107 @@ def test_python_dash_m_runs_the_cli():
 
     assert result.returncode == 0
     assert "usage: tfplan-view" in result.stdout
+
+
+# --- unbuilt outputs are refused before any plan is read -------------------
+
+
+@pytest.mark.parametrize(
+    ("argv", "issue"),
+    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
+    ids=["table", "interactive"],
+)
+def test_unbuilt_outputs_are_refused_before_reading_sources(
+    capsys, tmp_path, argv, issue
+):
+    status, out, err = run(capsys, *argv, f"x={tmp_path}/missing.json", "nodir")
+
+    assert status == EXIT_USAGE
+    assert out == ""
+    assert f"not implemented yet ({issue})" in err
+    assert "missing.json" not in err
+
+
+# --- streams that cannot encode the glyphs --------------------------------
+
+
+def ascii_stdout(monkeypatch, encoding="ascii"):
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding)
+    monkeypatch.setattr(sys, "stdout", stream)
+
+    return stream, buffer
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_a_stream_that_cannot_encode_box_glyphs_gets_ascii(monkeypatch, encoding):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main([f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    assert status == EXIT_OK
+    assert "|-- create" in output
+    assert "├" not in output
+
+
+def test_plan_text_the_stream_cannot_encode_is_escaped_not_raised(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch)
+
+    status = main([f"héllo✓={FIXTURE_PLANS}/no_changes.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode("ascii")
+    assert status == EXIT_OK
+    assert "h\\xe9llo\\u2713  clean" in output
+
+
+def test_a_utf8_stream_keeps_the_box_glyphs(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch, "utf-8")
+
+    main([f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    assert "├── create" in buffer.getvalue().decode("utf-8")
+
+
+# --- a closed pipe ---------------------------------------------------------
+
+
+def test_a_reader_that_stops_early_gets_no_traceback(tmp_path):
+    # More than a pipe buffer (64 KiB on Linux) of output, so the write
+    # really meets the closed pipe.
+    sources = [f"c{i}={FIXTURE_PLANS}/every_action.json" for i in range(200)]
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "tfplan_view", "--detailed", *sources],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None and proc.stderr is not None
+
+    proc.stdout.readline()
+    proc.stdout.close()
+    err = proc.stderr.read()
+    proc.stderr.close()
+
+    assert proc.wait(timeout=60) == EXIT_OK
+    assert err == b""
+
+
+# --- width -----------------------------------------------------------------
+
+
+def test_width_is_the_default_when_stdout_is_not_a_terminal(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
+    monkeypatch.setenv("COLUMNS", "200")
+
+    assert output_width() == 80
+
+
+def test_width_follows_the_terminal(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setenv("COLUMNS", "132")
+
+    assert output_width() == 132

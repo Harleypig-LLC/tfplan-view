@@ -1,0 +1,38 @@
+create  +10 outputs=2
+├── empty_unknown  +3 outputs=2  [created, empty_content, pending,
+│                                 output.empty_out, output.unknown_out]
+├── every_action  +1  [created]
+├── modules  +5
+│   └── hosts
+│       └── b.example  [boot_disk, firewall, instance]
+│           └── disks  [disk[0], disk[1]]
+└── sensitive  +1  [created]
+update  ~7 outputs=1
+├── empty_unknown  ~2  [becomes_unknown: input, output; empties_updated: input,
+│                       output]
+├── every_action  ~1  [updated: input, output]
+├── modules  ~1
+│   └── hosts
+│       └── a.example  [instance: input, output]
+└── sensitive  ~3 outputs=1  [in_list: input, output; in_map: input, output;
+                              top: input, output; output.secret_out]
+replace  -/+4
+├── every_action  -/+3  [replaced (-/+): id, output, triggers_replace;
+│                        replaced_cbd (+/-): id, output, triggers_replace;
+│                        replaced_file (-/+): content, content_base64sha256,
+│                        content_base64sha512, content_md5, content_sha1,
+│                        content_sha256, content_sha512, id]
+└── forget_import  -/+1  [imported_replaced (-/+, importing): b64_std, b64_url,
+                          dec, hex, id, keepers]
+delete  -3
+├── every_action  -1  [destroyed]
+├── modules  -1  [worker[2]]
+└── sensitive  -1  [destroyed]
+move  move=1
+└── every_action  move=1  [renamed_new (from terraform_data.renamed_old)]
+import  import=1
+└── forget_import  import=1  [imported]
+forget  forget=1
+└── forget_import  forget=1  [forgotten]
+
+Summary: 1 failed (broken); 5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3); 1 clean (no_changes)

@@ -35,13 +35,56 @@ import re
 from collections.abc import Iterable, Iterator
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, PlainValidator, ValidationError
 
 from tfplan_view.sources import InputError, Plan, Source, load_plan
 
 MASK = "(sensitive)"
+
+
+class Masked(str):
+    """A value or map key the model masked, as opposed to one the plan holds.
+
+    It equals and serialises as its text (:data:`MASK`, or ``(sensitive)#n``
+    for a key), so masking reads the same everywhere; only ``isinstance``
+    tells it from a plan string that happens to spell the same thing, which
+    is how a renderer shows the two differently.
+    """
+
+    __slots__ = ()
+
+
+MASKED = Masked(MASK)
+
+
+def _check_json(value: Any) -> Any:
+    """Accept a JSON value as it is, Masked strings included.
+
+    JsonValue's own validation rebuilds every str as a plain str, which
+    would erase the Masked type, so this checks the shape and returns the
+    object unchanged.
+    """
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError("map key is not a string")
+
+            _check_json(item)
+
+    elif isinstance(value, list):
+        for item in value:
+            _check_json(item)
+
+    elif value is not None and not isinstance(value, str | int | float):
+        raise ValueError("not a JSON value")
+
+    return value
+
+
+# The masked view of a planned value: JSON, with Masked where it was masked.
+MaskedJson = Annotated[Any, PlainValidator(_check_json)]
 
 # A collected string shorter than this masks only a leaf it equals whole, not
 # every string containing it. Six is the smallest length that keeps "true",
@@ -230,8 +273,8 @@ class Change(_Ours):
     actions: tuple[str, ...]
     address: Address
     changed: tuple[str, ...]
-    after: JsonValue
-    after_unknown: JsonValue
+    after: MaskedJson
+    after_unknown: MaskedJson
     create_before_destroy: bool = False
     forget: bool = False
     importing: bool = False
@@ -250,8 +293,8 @@ class OutputChange(_Ours):
     name: str
     action: Action
     actions: tuple[str, ...]
-    after: JsonValue
-    after_unknown: JsonValue
+    after: MaskedJson
+    after_unknown: MaskedJson
     sensitive: bool
 
 
@@ -816,7 +859,7 @@ class _Secrets:
         for key in sorted(keys):
             if self.matches(key):
                 count += 1
-                names[key] = f"{MASK}#{count}"
+                names[key] = Masked(f"{MASK}#{count}")
 
             else:
                 names[key] = key
@@ -836,7 +879,7 @@ class _Secrets:
 
     def _view(self, value: Any, marks: Any, unknown: Any) -> tuple[Any, Any]:
         if _masks_whole(value, marks):
-            return (_MISSING if value is _MISSING else MASK), _any_true(unknown)
+            return (_MISSING if value is _MISSING else MASKED), _any_true(unknown)
 
         if isinstance(value, dict) or (value is _MISSING and isinstance(unknown, dict)):
             return self._view_map(value, marks, unknown)
@@ -845,7 +888,7 @@ class _Secrets:
             return self._view_list(value, marks, unknown)
 
         if value is not _MISSING and self.matches(value):
-            value = MASK
+            value = MASKED
 
         return value, _any_true(unknown)
 

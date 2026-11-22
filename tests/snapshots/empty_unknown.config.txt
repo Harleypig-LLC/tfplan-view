@@ -1,0 +1,6 @@
+empty_unknown  +3 ~2 outputs=2
+├── create  [created, empty_content, pending, output.empty_out,
+│            output.unknown_out]
+└── update  [becomes_unknown: input, output; empties_updated: input, output]
+
+Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean
