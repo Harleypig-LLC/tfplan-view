@@ -67,10 +67,11 @@ ACTION_STYLES: dict[Action, str] = {
 
 FAILED_STYLE = "bold red"
 
-# The expand marker, after a branch's label rather than before it, so a
-# branch and a leaf at one depth start in the same column.
-OPEN_MARK = " ▼"
-CLOSED_MARK = " ▶"
+# The expand marker before a branch's label; a node that cannot open gets
+# a blank as wide, so a branch and a leaf at one depth share a column.
+OPEN_MARK = "- "
+CLOSED_MARK = "+ "
+NO_MARK = " " * len(CLOSED_MARK)
 
 # One run of a label: its text, and a Rich style name or None for plain.
 Segment = tuple[str, str | None]
@@ -265,6 +266,11 @@ def group_text(group: GroupBy) -> str:
     return f"Group: {group}"
 
 
+def outputs_text(shown: bool) -> str:
+    """The ``o`` key's description, naming what pressing it does."""
+    return "Hide Outputs" if shown else "Show Outputs"
+
+
 # --- the app ---------------------------------------------------------------
 
 
@@ -275,6 +281,7 @@ def make_app(
     try:
         from rich.style import Style
         from rich.text import Text
+        from textual import events
         from textual.app import App, ComposeResult
         from textual.binding import Binding, BindingType
         from textual.containers import Vertical
@@ -288,15 +295,19 @@ def make_app(
 
         raise
 
-    # Textual's own marker carries this meta, so a click on it toggles.
-    toggle = Style.from_meta({"toggle": True})
-
     def text(segments: Sequence[Segment]) -> Text:
         # Text.assemble takes each string as plain text, never markup.
         return Text.assemble(*((t, s) if s else t for t, s in segments))
 
     class PlanTree(Tree[Node]):
-        """One grouping's tree, each branch filled in when it first opens."""
+        """One grouping's tree, each branch filled in when it first opens.
+
+        A double click opens the node and everything below it, or closes
+        them all where the node was open.
+        """
+
+        ICON_NODE = CLOSED_MARK
+        ICON_NODE_EXPANDED = OPEN_MARK
 
         def __init__(self, nodes: Sequence[Node], shown: bool, **kwargs: Any):
             super().__init__(Text("plans"), **kwargs)
@@ -304,6 +315,8 @@ def make_app(
             self.outputs = shown
             # The ids of the nodes whose children are in the widget.
             self.filled: set[int] = set()
+            # The node a click chain began on, and whether it was open then.
+            self.pressed: tuple[TreeNode[Node] | None, bool] = (None, False)
 
             for node in nodes:
                 self._add(self.root, node)
@@ -313,14 +326,13 @@ def make_app(
         def render_label(
             self, node: TreeNode[Node], base_style: Style, style: Style
         ) -> Text:
+            if node.allow_expand:
+                return super().render_label(node, base_style, style)
+
             label = node._label.copy()
             label.stylize(style)
 
-            if node.allow_expand:
-                mark = OPEN_MARK if node.is_expanded else CLOSED_MARK
-                label.append(mark, style=base_style + toggle)
-
-            return label
+            return Text.assemble((NO_MARK, base_style), label)
 
         def _add(self, parent: TreeNode[Node], node: Node) -> None:
             if node.shown(self.outputs):
@@ -343,6 +355,35 @@ def make_app(
             for child in branch.children:
                 self.fill(child)
                 self.fill_all(child)
+
+        def open_all(self, branch: TreeNode[Node], shown: bool) -> None:
+            """Open ``branch`` and everything below it, or close them all."""
+            if shown:
+                self.fill(branch)
+                self.fill_all(branch)
+                branch.expand_all()
+
+            else:
+                branch.collapse_all()
+
+        async def _on_click(self, event: events.Click) -> None:
+            # Runs before Tree's own handler, which a single click is left
+            # to. Tree toggles a clicked node through a NodeSelected message
+            # still queued when the second click arrives, so the subtree is
+            # set after it, from the state the chain began in.
+            line = event.style.meta.get("line")
+            node = None if line is None else self.get_node_at_line(line)
+
+            if event.chain == 1:
+                self.pressed = (node, node is not None and node.is_expanded)
+                return
+
+            event.prevent_default()
+            first, was_open = self.pressed
+
+            if event.chain == 2 and node is not None and node.allow_expand:
+                opened = was_open if first is node else node.is_expanded
+                self.call_later(self.open_all, node, not opened)
 
         def on_tree_node_expanded(self, event: Tree.NodeExpanded[Node]) -> None:
             self.fill(event.node)
@@ -376,22 +417,21 @@ def make_app(
     class PlanApp(App[int]):
         TITLE = "tfplan-view"
 
-        # The rule above the summary parts it from the tree; its background
-        # parts it from the key menu below, which is drawn on $panel.
+        # The summary is set apart by its background alone: from the tree
+        # above, on $surface, and from the key menu below, on $panel.
         CSS = """
         #trees { height: 1fr; }
         #trees > Tree { height: 1fr; }
         #summary {
             height: auto;
             padding: 0 1;
-            border-top: solid $secondary;
             background: $primary-background;
         }
         """
 
         BINDINGS: ClassVar[list[BindingType]] = [
             Binding("g", "toggle_group", group_text(group)),
-            Binding("o", "toggle_outputs", "Outputs"),
+            Binding("o", "toggle_outputs", outputs_text(outputs)),
             Binding("e", "expand_all", "Expand all"),
             Binding("c", "collapse_all", "Collapse all"),
             Binding("q", "quit", "Quit"),
@@ -441,7 +481,8 @@ def make_app(
 
         def _describe(self, key: str, action: str, description: str) -> None:
             # Textual has no public way to change a binding's description;
-            # the footer reads it from the app's own binding map.
+            # the footer reads it from the app's own binding map. The g and
+            # o labels both change this way.
             self._bindings.key_to_bindings[key] = [Binding(key, action, description)]
             self.refresh_bindings()
 
@@ -453,6 +494,8 @@ def make_app(
 
             for tree in self.trees.values():
                 tree.show_outputs(self.outputs)
+
+            self._describe("o", "toggle_outputs", outputs_text(self.outputs))
 
         def action_expand_all(self) -> None:
             self.tree.fill_all(self.tree.root)

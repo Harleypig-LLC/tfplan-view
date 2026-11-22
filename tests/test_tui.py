@@ -327,31 +327,34 @@ def test_app_opens_collapsed_one_line_per_config_in_one_column():
     shown = [line for line in lines if line]
     assert len(shown) == len(configs)
 
-    # Each line starts with its config's label, in column 0, the marker
-    # after it on a branch and on no leaf.
-    for line, top in zip(shown, tops, strict=True):
-        assert line.startswith(top)
+    # Each line is a marker, or a blank as wide where the config cannot
+    # open, then its config's label, so every name starts in one column.
+    width = len(tui.CLOSED_MARK)
 
-    assert shown[0].endswith(tui.CLOSED_MARK)
-    assert not shown[-1].endswith(tui.CLOSED_MARK)
+    for line, top in zip(shown, tops, strict=True):
+        assert line[width:].startswith(top)
+
+    assert shown[0].startswith(tui.CLOSED_MARK)
+    assert shown[-2] == "  broken  FAILED: did not plan"
+    assert shown[-1] == "  no_changes  no change"
 
 
 @needs_textual
-def test_a_marker_sits_after_the_label_at_every_depth():
+def test_a_marker_or_its_blank_comes_first_at_every_depth():
     app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        find(app, "modules").expand()
-        await pilot.pause()
+        await expand_all(pilot)
         return screen_lines(app.tree)
 
-    lines = run(app, steps)
-    under = [line for line in lines if line.startswith(("├── ", "└── "))]
+    lines = [GLYPHS.sub("", line) for line in run(app, steps) if line]
+    marks = {line[:2] for line in lines}
 
-    # Siblings start in one column, branch or leaf.
-    assert under
-    assert all(re.match(r"^[├└]── [^ ▶▼]", line) for line in under)
-    assert any(line.endswith(tui.CLOSED_MARK) for line in under)
+    # Every line, branch or leaf, at any depth: a marker or its blank, then
+    # the label, so siblings start in one column.
+    assert len(lines) > 30
+    assert marks == {tui.OPEN_MARK, tui.NO_MARK}
+    assert all(line[2] != " " for line in lines)
 
 
 @needs_textual
@@ -438,9 +441,30 @@ def test_the_menu_has_outputs_and_no_detail():
     keys, before, after = run(app, steps)
 
     assert list(keys)[:5] == ["g", "o", "e", "c", "q"]
-    assert keys["o"] == "Outputs"
+    assert keys["o"] == "Show Outputs"
     assert "d" not in keys
     assert after == before
+
+
+@needs_textual
+@pytest.mark.parametrize("outputs", [False, True])
+def test_the_outputs_key_says_what_it_will_do(outputs):
+    # Breaks if the o label is fixed, or not updated on each toggle.
+    app = tui.make_app(every_case(), group="config", outputs=outputs)
+
+    async def steps(pilot):
+        first = menu(app)["o"]
+        await pilot.press("o")
+        second = menu(app)["o"]
+        await pilot.press("o")
+        return first, second, menu(app)["o"]
+
+    first, second, third = run(app, steps)
+    shown, hidden = "Hide Outputs", "Show Outputs"
+
+    assert first == (shown if outputs else hidden)
+    assert second == (hidden if outputs else shown)
+    assert third == first
 
 
 @needs_textual
@@ -503,8 +527,8 @@ def test_a_config_changing_only_outputs_opens_once_they_are_shown():
 
 @needs_textual
 def test_the_summary_counts_and_is_set_apart():
-    # Requirement 7. A rule above it, a top border; below it no line, only
-    # a background the key menu does not share.
+    # Requirement 7, with the operator's later change: no rule above or
+    # below it; a background shared with neither the tree nor the menu.
     configs = [
         *every_case(),
         ConfigPlan(name="quiet_a", failed=False),
@@ -521,17 +545,69 @@ def test_the_summary_counts_and_is_set_apart():
             summary.styles.border_bottom[0],
             summary.styles.background,
             footer.styles.background,
+            app.tree.styles.background,
         )
 
-    line, top, bottom, background, menu_background = run(app, steps)
+    line, top, bottom, background, menu_background, tree_background = run(app, steps)
 
     assert line.startswith("Summary: 1 failed; 10 with changes (")
     assert line.endswith("; 3 with no change")
     for name in ("broken", "no_changes", "quiet_a"):
         assert name not in line
-    assert top not in ("", "none", "hidden")
+    assert top in ("", "none", "hidden")
     assert bottom in ("", "none", "hidden")
     assert background != menu_background
+    assert background != tree_background
+
+
+def subtree(node):
+    return [n for n in walk(node) if n.allow_expand]
+
+
+@needs_textual
+def test_a_double_click_opens_the_whole_subtree_then_closes_it():
+    # Feedback 2. Breaks without the Click handler: a double click then
+    # toggles one level twice. Children are filled before the full open.
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        modules = find(app, "modules")
+        # Column 4 is on the name, not the marker.
+        at = (4, modules.line)
+        await pilot.click(app.tree, offset=at, times=2)
+        await pilot.pause()
+        opened = modules.is_expanded, [n.is_expanded for n in subtree(modules)]
+        others = [n.is_expanded for n in app.tree.root.children if n is not modules]
+        await pilot.click(app.tree, offset=at, times=2)
+        await pilot.pause()
+        closed = modules.is_expanded, [n.is_expanded for n in subtree(modules)]
+        return opened, others, closed
+
+    (top, below), others, (top_after, below_after) = run(app, steps)
+
+    assert top
+    assert len(below) > 5
+    assert all(below)
+    assert not any(others)
+    assert not top_after
+    assert not any(below_after)
+
+
+@needs_textual
+def test_a_single_click_opens_one_level():
+    app = tui.make_app(every_case(), group="config")
+
+    async def steps(pilot):
+        modules = find(app, "modules")
+        await pilot.click(app.tree, offset=(4, modules.line))
+        await pilot.pause()
+        return modules.is_expanded, [n.is_expanded for n in subtree(modules)]
+
+    top, below = run(app, steps)
+
+    assert top
+    assert below
+    assert not any(below)
 
 
 @needs_textual

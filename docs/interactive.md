@@ -35,11 +35,14 @@ Without the extra, `--interactive` exits 2 and names the command to run:
 | shift+left | move to the parent |
 | shift+up, shift+down | move to the previous or next sibling |
 | space, enter | open or close the branch under the cursor |
+| click | open or close the branch clicked |
+| double-click | open the branch clicked and everything below it, or close them all if it was open |
 | shift+space | open the branch under the cursor and its siblings, or close them all if any is open |
 | `ctrl+p` | Textual's command palette |
 
 The keys are listed along the bottom of the window, `g` as
-`Group: config` or `Group: action` to say which grouping is showing.
+`Group: config` or `Group: action` to say which grouping is showing, and
+`o` as `Show Outputs` or `Hide Outputs` to say what pressing it will do.
 The app opens with `--group` as given on the command line, with the output
 changes shown if `--outputs` was given, and with every branch closed: one
 line per config, or per action.
@@ -70,16 +73,17 @@ same object paths, the same labels and the same values and differences
   planned, the tree says so in one line, naming the configs that failed
   if any did.
 
-A branch shows `▶` after its label while it is closed and `▼` once open,
-so every line at one depth starts in the same column, and the configs
-start in the first.
+A branch starts with `+` while it is closed and `-` once open. A line
+that cannot open, such as a config with no change or one that failed,
+starts with a blank as wide, so every line at one depth, branch or leaf,
+starts its name in the same column.
 
-Below the tree, set off by a rule, the summary counts the failed, changed
-and no-change configs, for example `Summary: 1 failed; 10 with changes
-(+18 ~15 …); 1 with no change`. It names no config, as the tree already
-lists them; the printed summary line still does. The failed count is red
-when anything failed. The summary has a background of its own, which
-sets it apart from the key menu under it.
+Below the tree, the summary counts the failed, changed and no-change
+configs, for example `Summary: 1 failed; 10 with changes (+18 ~15 …); 1
+with no change`. It names no config, as the tree already lists them; the
+printed summary line still does. The failed count is red when anything
+failed. The summary has a background of its own, different from both the
+tree above it and the key menu under it, and no line sets it apart.
 
 ## Secrets and plan text
 
