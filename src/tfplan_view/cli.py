@@ -1,0 +1,117 @@
+"""Command-line entry point: parse arguments, resolve and load the plans."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+
+from tfplan_view import __version__
+from tfplan_view.sources import InputError, UsageError, load_plan, resolve_sources
+
+EXIT_OK = 0
+EXIT_INPUT = 1
+EXIT_USAGE = 2
+
+PROG = "tfplan-view"
+
+SOURCE_HELP = """\
+SOURCE is one of:
+  NAME=PATH   plan JSON from `terraform show -json` (or `tofu show -json`)
+  NAME=!      that config failed to plan (rendered as failed, never as clean)
+  DIR         each DIR/<name>.json is a plan; DIR/<name>.failed marks a failure
+
+exit status:
+  0  rendered
+  1  unreadable or invalid input
+  2  usage error
+
+Plans hold secrets in plain text. Keep them private, and delete them once
+rendered; tfplan-view only reads them.
+"""
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description="Render a compact, grouped view of one or more "
+        "Terraform/OpenTofu plans.",
+        epilog=SOURCE_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+    parser.add_argument(
+        "--format",
+        choices=("tree", "table"),
+        default="tree",
+        help="output layout (default: %(default)s)",
+    )
+
+    parser.add_argument(
+        "--group",
+        choices=("config", "action"),
+        default="config",
+        help="group by config then action, or action then config "
+        "(default: %(default)s)",
+    )
+
+    parser.add_argument(
+        "--detailed",
+        action="store_true",
+        help="show the known planned values under each resource",
+    )
+
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="open the interactive interface (needs the `tui` extra)",
+    )
+
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="do not colour the output",
+    )
+
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+
+    parser.add_argument("sources", nargs="+", metavar="SOURCE", help="a plan to show")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI and return its exit status."""
+    parser = build_parser()
+
+    # argparse itself exits 2 on a usage error, which is the contract's code.
+    args = parser.parse_args(argv)
+
+    try:
+        sources = resolve_sources(args.sources)
+    except UsageError as exc:
+        parser.print_usage(sys.stderr)
+        print(f"{PROG}: error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+    except InputError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_INPUT
+
+    try:
+        plans = [load_plan(source) for source in sources]
+    except InputError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_INPUT
+
+    # TODO: render the plans (#2 change model, #4 tree, #6 table, #8 TUI).
+    # Until then every input is read and validated, and nothing is printed to
+    # stdout, so a caller cannot mistake an empty render for a clean plan.
+    print(
+        f"{PROG}: read {len(plans)} plan(s); rendering is not implemented yet",
+        file=sys.stderr,
+    )
+
+    return EXIT_INPUT

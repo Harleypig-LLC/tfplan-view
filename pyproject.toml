@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tfplan-view"
+version = "0.1.0"
+description = "A compact, grouped view of one or more Terraform/OpenTofu plans."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Harleypig LLC" }]
+classifiers = [
+  "Environment :: Console",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Systems Administration",
+]
+dependencies = []
+
+[project.optional-dependencies]
+tui = ["textual>=8"]
+
+[project.scripts]
+tfplan-view = "tfplan_view.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff==0.17.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tfplan_view"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]

@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # One job, so the required check has one stable name (`ci`) that a matrix
+  # would split into one check per Python version.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Lint (ruff)
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+
+      # The oldest supported Python and the newest stable one.
+      - name: Test on Python 3.11
+        run: uv run --locked --python 3.11 pytest
+
+      - name: Test on Python 3.14
+        run: uv run --locked --python 3.14 pytest
