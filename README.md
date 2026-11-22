@@ -37,6 +37,8 @@ tfplan-view [--format tree|table] [--group config|action] [--detailed]
             [--interactive] [--no-color] SOURCE...
 ```
 
+Defaults: `--format tree`, `--group config`.
+
 | `SOURCE` | Meaning |
 |----------|---------|
 | `NAME=PATH` | plan JSON from `terraform show -json` (or `tofu show -json`) |
@@ -47,8 +49,6 @@ An argument containing `=` is `NAME=PATH` or `NAME=!`; anything else is a
 directory. Only the first `=` splits, so `NAME=a=b.json` reads the file
 `a=b.json`, and a file literally named `!` is reachable as `NAME=./!`. A
 config name may appear only once across all sources.
-
-Defaults: `--format tree`, `--group config`.
 
 | Exit | Meaning |
 |------|---------|
