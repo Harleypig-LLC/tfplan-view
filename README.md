@@ -70,10 +70,11 @@ config name may appear only once across all sources.
 | 1 | unreadable or invalid input |
 | 2 | usage error |
 
-Exit 1 covers a missing or unreadable file, a file that is not JSON or not a
-plan, a `DIR` that is missing or holds no plans, and a `DIR` holding both
-`<name>.json` and `<name>.failed`. Exit 2 covers a malformed `SOURCE`, an
-unknown option or value, and a config name given twice.
+Exit 1 covers a missing or unreadable file, a saved plan file, a file that
+is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
+`DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
+malformed `SOURCE`, an unknown option or value, and a config name given
+twice.
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:

@@ -178,6 +178,19 @@ def test_plan_the_model_rejects_exits_1_without_echoing_it(capsys, write_plan, d
     assert "s3cr3t-value" not in err
 
 
+def test_a_saved_plan_file_exits_1_with_the_conversion(capsys, tmp_path):
+    path = tmp_path / "servers.tfplan"
+    path.write_bytes(b"PK\x03\x04SENSITIVE-CANARY-ZIP\xff\xfe")
+
+    status, out, err = run(capsys, f"servers={path}")
+
+    assert status == EXIT_INPUT
+    assert out == ""
+    assert "a saved plan file, not plan JSON" in err
+    assert "terraform show -json" in err
+    assert "SENSITIVE-CANARY" not in err
+
+
 def test_one_bad_plan_among_good_ones_exits_1(capsys, tmp_path, write_plan):
     good = write_plan("good.json")
     bad = tmp_path / "bad.json"

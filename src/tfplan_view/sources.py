@@ -14,6 +14,10 @@ FAILED_MARKER = "!"
 PLAN_SUFFIX = ".json"
 FAILED_SUFFIX = ".failed"
 
+# A saved plan (`terraform plan -out=...`) is a zip archive.
+ZIP_SIGNATURE = b"PK\x03\x04"
+CONVERT_HINT = "convert it with `terraform show -json PLANFILE > PLAN.json`"
+
 
 class UsageError(Exception):
     """A SOURCE argument is malformed, or the set of names is inconsistent."""
@@ -130,10 +134,18 @@ def load_plan(source: Source) -> Plan:
         return Plan(source.name, None)
 
     try:
-        text = source.path.read_text(encoding="utf-8")
+        raw = source.path.read_bytes()
     except OSError as exc:
         raise InputError(f"{source.name}: {source.path}: {exc.strerror}") from exc
 
+    if raw.startswith(ZIP_SIGNATURE):
+        raise InputError(
+            f"{source.name}: {source.path}: a saved plan file, not plan JSON; "
+            f"{CONVERT_HINT} (or `tofu show -json`)"
+        )
+
+    try:
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise InputError(f"{source.name}: {source.path}: not UTF-8 text") from exc
 
