@@ -13,10 +13,10 @@ binary (zip) file `terraform plan -out=tfplan` writes; convert one first
 with `terraform show -json tfplan > tfplan.json`. Support for saved plan
 files is tracked in #13.
 
-**Status:** the tree output (`--format tree`, compact and `--detailed`,
-both groupings) is in place. The table (`--format table`, #6) and the
-interactive interface (`--interactive`, #8) are not built yet; asking for
-either exits 2 saying so.
+**Status:** the tree (`--format tree`) and the table (`--format table`)
+are in place, compact and `--detailed`, in both groupings. The
+interactive interface (`--interactive`, #8) is not built yet; asking for
+it exits 2 saying so.
 
 ## Install
 
@@ -41,17 +41,19 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--no-color] [--ascii] SOURCE...
+            [--interactive] [--no-color] [--ascii] [--no-wrap] SOURCE...
 ```
 
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
 coloured only on a terminal, never with `--no-color` or a non-empty
-`NO_COLOR`. `--ascii` draws the tree with ASCII instead of box-drawing
-characters, and so does a stdout whose encoding cannot write them; any
-other character it cannot encode is written as a backslash escape. A
-bracket list wraps to the terminal's width (80 columns when stdout is not
-a terminal), its continuation lines indented under the bracket. Output cut
-short by its reader (`| head`) ends quietly, exit 0.
+`NO_COLOR`. `--ascii` draws the tree or the table with ASCII instead of
+box-drawing characters, and so does a stdout whose encoding cannot write
+them; any other character it cannot encode is written as a backslash
+escape. Output wraps to the terminal's width (80 columns when stdout is
+not a terminal): a tree's bracket list continues under the bracket, and a
+table's cells continue on the lines below their row. `--no-wrap` turns
+wrapping off. Output cut short by its reader (`| head`) ends quietly,
+exit 0.
 
 | `SOURCE` | Meaning |
 |----------|---------|
@@ -83,8 +85,7 @@ Exit 1 covers a missing or unreadable file, a saved plan file, a file that
 is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
 `DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
 malformed `SOURCE`, an unknown option or value, a config name given
-twice, and an output that is not built yet (`--format table`,
-`--interactive`).
+twice, and an output that is not built yet (`--interactive`).
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:
@@ -101,6 +102,95 @@ for cfg in account domains servers; do
 done
 tfplan-view "$tmp"
 ```
+
+### The table
+
+`--format table` puts one change on each row, under the columns
+`CONFIG`, `ACTION`, `TYPE`, `ADDRESS` and `DETAIL`, followed by the
+same summary line as the tree. Three plans from the test fixtures and a
+config that failed to plan (`tfplan-view --format table f=forget_import.json
+s=sensitive.json quiet=no_changes.json broken=!`):
+
+```text
+┌────────┬─────────┬────────────────┬─────────────────────────────┬────────────┐
+│ CONFIG │ ACTION  │ TYPE           │ ADDRESS                     │ DETAIL     │
+├────────┼─────────┼────────────────┼─────────────────────────────┼────────────┤
+│ f      │ replace │ random_id      │ random_id.imported_replaced │ (-/+,      │
+│        │         │                │                             │ importing) │
+│        │         │                │                             │ b64_std,   │
+│        │         │                │                             │ b64_url,   │
+│        │         │                │                             │ dec, hex,  │
+│        │         │                │                             │ id,        │
+│        │         │                │                             │ keepers    │
+│ f      │ import  │ random_id      │ random_id.imported          │            │
+│ f      │ forget  │ terraform_data │ terraform_data.forgotten    │            │
+│ s      │ create  │ terraform_data │ terraform_data.created      │            │
+│ s      │ update  │ terraform_data │ terraform_data.in_list      │ input,     │
+│        │         │                │                             │ output     │
+│ s      │ update  │ terraform_data │ terraform_data.in_map       │ input,     │
+│        │         │                │                             │ output     │
+│ s      │ update  │ terraform_data │ terraform_data.top          │ input,     │
+│        │         │                │                             │ output     │
+│ s      │ update  │                │ output.secret_out           │            │
+│ s      │ delete  │ terraform_data │ terraform_data.destroyed    │            │
+│ quiet  │ clean   │                │                             │            │
+│ broken │ FAILED  │                │                             │            │
+└────────┴─────────┴────────────────┴─────────────────────────────┴────────────┘
+
+Summary: 1 failed (broken); 2 with changes (+1 ~3 -/+1 -1 import=1 forget=1 outputs=1); 1 clean (quiet)
+```
+
+`ADDRESS` is the full address, as `terraform state show` takes it; an
+output is `output.<name>`, with no type. `DETAIL` holds what the tree puts
+after a name: the flags in parentheses, then the attributes an update or
+replace changes, never their values. Rows run in the order of the
+grouping, config then action with `--group config` and action then config
+with `--group action`, and within that by address, module path first and
+an index by number. Configs keep the order they were given in, and actions
+the tree's order. A failed or clean config is a row of its own under
+`--group config`, and only in the summary line under `--group action`.
+
+When the table is wider than the terminal, `DETAIL` narrows first, as far
+as it can without cutting a word, so the address stays on one line. If
+that is not enough, the widest column narrows a column at a time: a cell
+breaks after a space, or after a dot between an address's parts but never
+inside an index, and a word is cut only when nothing else fits.
+
+So each change is one line for `grep`, `awk` or `cut`, pass
+`--no-wrap`:
+
+```sh
+tfplan-view --format table --no-wrap m=modules.json | grep disks
+```
+
+```text
+│ m      │ create │ terraform_data │ module.hosts["b.example"].module.disks.terraform_data.disk[0] │               │
+│ m      │ create │ terraform_data │ module.hosts["b.example"].module.disks.terraform_data.disk[1] │               │
+```
+
+`--detailed` puts each change's known values under its row, one
+`path = value` to a line across the table's full width, with a rule
+between changes. Values are left out and masked exactly as in the tree
+(*What it shows*, below). The first lines of
+`tfplan-view --format table --detailed s=sensitive.json`:
+
+```text
+┌────────┬────────┬────────────────┬──────────────────────────┬───────────────┐
+│ CONFIG │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL        │
+├────────┼────────┼────────────────┼──────────────────────────┼───────────────┤
+│ s      │ create │ terraform_data │ terraform_data.created   │               │
+│   input.nested.deeper[0] = (sensitive)                                      │
+├────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ s      │ update │ terraform_data │ terraform_data.in_list   │ input, output │
+│   id = "00000000-0000-4000-8000-000000000001"                               │
+│   input[0].name = "first"                                                   │
+│   input[0].token = (sensitive)                                              │
+```
+
+Values span the full width because they are the longest text in a plan
+(hashes, ids), and a column of their own would wrap every one of them.
+When wrapping, a value longer than the line is cut and continues
+indented.
 
 ## What it shows
 
