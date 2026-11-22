@@ -1,0 +1,1082 @@
+{
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.opentofu.org/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.opentofu.org/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      },
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "module_calls": {
+        "hosts": {
+          "expressions": {
+            "name": {
+              "references": [
+                "each.key"
+              ]
+            },
+            "tags": {
+              "references": [
+                "each.value"
+              ]
+            }
+          },
+          "for_each_expression": {
+            "constant_value": {
+              "a.example": [
+                "web",
+                "db"
+              ],
+              "b.example": [
+                "web"
+              ]
+            }
+          },
+          "module": {
+            "module_calls": {
+              "disks": {
+                "expressions": {
+                  "size": {
+                    "constant_value": 10
+                  }
+                },
+                "module": {
+                  "resources": [
+                    {
+                      "address": "terraform_data.disk",
+                      "count_expression": {
+                        "constant_value": 2
+                      },
+                      "expressions": {
+                        "input": {
+                          "references": [
+                            "count.index",
+                            "var.size"
+                          ]
+                        }
+                      },
+                      "mode": "managed",
+                      "name": "disk",
+                      "provider_config_key": "terraform",
+                      "schema_version": 0,
+                      "type": "terraform_data"
+                    }
+                  ],
+                  "variables": {
+                    "size": {
+                      "required": true,
+                      "type": "number"
+                    }
+                  }
+                },
+                "source": "../disk"
+              }
+            },
+            "resources": [
+              {
+                "address": "terraform_data.boot_disk",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.name"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "boot_disk",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              },
+              {
+                "address": "terraform_data.firewall",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.name"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "firewall",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              },
+              {
+                "address": "terraform_data.instance",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.name",
+                      "var.tags"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "instance",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              }
+            ],
+            "variables": {
+              "name": {
+                "required": true,
+                "type": "string"
+              },
+              "tags": {
+                "required": true,
+                "type": [
+                  "list",
+                  "string"
+                ]
+              }
+            }
+          },
+          "source": "../modules/host"
+        }
+      },
+      "resources": [
+        {
+          "address": "terraform_data.worker",
+          "count_expression": {
+            "constant_value": 2
+          },
+          "expressions": {
+            "input": {
+              "references": [
+                "count.index"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "worker",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ]
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.hosts[\"a.example\"]",
+          "child_modules": [
+            {
+              "address": "module.hosts[\"a.example\"].module.disks",
+              "resources": [
+                {
+                  "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[0]",
+                  "index": 0,
+                  "mode": "managed",
+                  "name": "disk",
+                  "provider_name": "terraform.io/builtin/terraform",
+                  "schema_version": 0,
+                  "sensitive_values": {
+                    "input": {},
+                    "output": {}
+                  },
+                  "type": "terraform_data",
+                  "values": {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "input": {
+                      "index": 0,
+                      "size": 10
+                    },
+                    "output": {
+                      "index": 0,
+                      "size": 10
+                    },
+                    "triggers_replace": null
+                  }
+                },
+                {
+                  "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[1]",
+                  "index": 1,
+                  "mode": "managed",
+                  "name": "disk",
+                  "provider_name": "terraform.io/builtin/terraform",
+                  "schema_version": 0,
+                  "sensitive_values": {
+                    "input": {},
+                    "output": {}
+                  },
+                  "type": "terraform_data",
+                  "values": {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "input": {
+                      "index": 1,
+                      "size": 10
+                    },
+                    "output": {
+                      "index": 1,
+                      "size": 10
+                    },
+                    "triggers_replace": null
+                  }
+                }
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "address": "module.hosts[\"a.example\"].terraform_data.boot_disk",
+              "mode": "managed",
+              "name": "boot_disk",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "terraform_data",
+              "values": {
+                "id": "00000000-0000-4000-8000-000000000003",
+                "input": "a.example-boot",
+                "output": "a.example-boot",
+                "triggers_replace": null
+              }
+            },
+            {
+              "address": "module.hosts[\"a.example\"].terraform_data.firewall",
+              "mode": "managed",
+              "name": "firewall",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "terraform_data",
+              "values": {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "input": "a.example-fw",
+                "output": "a.example-fw",
+                "triggers_replace": null
+              }
+            },
+            {
+              "address": "module.hosts[\"a.example\"].terraform_data.instance",
+              "mode": "managed",
+              "name": "instance",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "tags": [
+                    false,
+                    false
+                  ]
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "id": "00000000-0000-4000-8000-000000000005",
+                "input": {
+                  "name": "a.example",
+                  "tags": [
+                    "web",
+                    "db"
+                  ]
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        },
+        {
+          "address": "module.hosts[\"b.example\"]",
+          "child_modules": [
+            {
+              "address": "module.hosts[\"b.example\"].module.disks",
+              "resources": [
+                {
+                  "address": "module.hosts[\"b.example\"].module.disks.terraform_data.disk[0]",
+                  "index": 0,
+                  "mode": "managed",
+                  "name": "disk",
+                  "provider_name": "terraform.io/builtin/terraform",
+                  "schema_version": 0,
+                  "sensitive_values": {
+                    "input": {},
+                    "output": {}
+                  },
+                  "type": "terraform_data",
+                  "values": {
+                    "input": {
+                      "index": 0,
+                      "size": 10
+                    },
+                    "triggers_replace": null
+                  }
+                },
+                {
+                  "address": "module.hosts[\"b.example\"].module.disks.terraform_data.disk[1]",
+                  "index": 1,
+                  "mode": "managed",
+                  "name": "disk",
+                  "provider_name": "terraform.io/builtin/terraform",
+                  "schema_version": 0,
+                  "sensitive_values": {
+                    "input": {},
+                    "output": {}
+                  },
+                  "type": "terraform_data",
+                  "values": {
+                    "input": {
+                      "index": 1,
+                      "size": 10
+                    },
+                    "triggers_replace": null
+                  }
+                }
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "address": "module.hosts[\"b.example\"].terraform_data.boot_disk",
+              "mode": "managed",
+              "name": "boot_disk",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "terraform_data",
+              "values": {
+                "input": "b.example-boot",
+                "triggers_replace": null
+              }
+            },
+            {
+              "address": "module.hosts[\"b.example\"].terraform_data.firewall",
+              "mode": "managed",
+              "name": "firewall",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "terraform_data",
+              "values": {
+                "input": "b.example-fw",
+                "triggers_replace": null
+              }
+            },
+            {
+              "address": "module.hosts[\"b.example\"].terraform_data.instance",
+              "mode": "managed",
+              "name": "instance",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "tags": [
+                    false
+                  ]
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "name": "b.example",
+                  "tags": [
+                    "web"
+                  ]
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "address": "terraform_data.worker[0]",
+          "index": 0,
+          "mode": "managed",
+          "name": "worker",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "input": 0,
+            "output": 0,
+            "triggers_replace": null
+          }
+        },
+        {
+          "address": "terraform_data.worker[1]",
+          "index": 1,
+          "mode": "managed",
+          "name": "worker",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "terraform_data",
+          "values": {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "input": 1,
+            "output": 1,
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.13.9",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {
+            "address": "module.hosts[\"a.example\"]",
+            "child_modules": [
+              {
+                "address": "module.hosts[\"a.example\"].module.disks",
+                "resources": [
+                  {
+                    "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[0]",
+                    "index": 0,
+                    "mode": "managed",
+                    "name": "disk",
+                    "provider_name": "terraform.io/builtin/terraform",
+                    "schema_version": 0,
+                    "sensitive_values": {
+                      "input": {},
+                      "output": {}
+                    },
+                    "type": "terraform_data",
+                    "values": {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "input": {
+                        "index": 0,
+                        "size": 10
+                      },
+                      "output": {
+                        "index": 0,
+                        "size": 10
+                      },
+                      "triggers_replace": null
+                    }
+                  },
+                  {
+                    "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[1]",
+                    "index": 1,
+                    "mode": "managed",
+                    "name": "disk",
+                    "provider_name": "terraform.io/builtin/terraform",
+                    "schema_version": 0,
+                    "sensitive_values": {
+                      "input": {},
+                      "output": {}
+                    },
+                    "type": "terraform_data",
+                    "values": {
+                      "id": "00000000-0000-4000-8000-000000000002",
+                      "input": {
+                        "index": 1,
+                        "size": 10
+                      },
+                      "output": {
+                        "index": 1,
+                        "size": 10
+                      },
+                      "triggers_replace": null
+                    }
+                  }
+                ]
+              }
+            ],
+            "resources": [
+              {
+                "address": "module.hosts[\"a.example\"].terraform_data.boot_disk",
+                "mode": "managed",
+                "name": "boot_disk",
+                "provider_name": "terraform.io/builtin/terraform",
+                "schema_version": 0,
+                "sensitive_values": {},
+                "type": "terraform_data",
+                "values": {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "input": "a.example-boot",
+                  "output": "a.example-boot",
+                  "triggers_replace": null
+                }
+              },
+              {
+                "address": "module.hosts[\"a.example\"].terraform_data.firewall",
+                "mode": "managed",
+                "name": "firewall",
+                "provider_name": "terraform.io/builtin/terraform",
+                "schema_version": 0,
+                "sensitive_values": {},
+                "type": "terraform_data",
+                "values": {
+                  "id": "00000000-0000-4000-8000-000000000004",
+                  "input": "a.example-fw",
+                  "output": "a.example-fw",
+                  "triggers_replace": null
+                }
+              },
+              {
+                "address": "module.hosts[\"a.example\"].terraform_data.instance",
+                "mode": "managed",
+                "name": "instance",
+                "provider_name": "terraform.io/builtin/terraform",
+                "schema_version": 0,
+                "sensitive_values": {
+                  "input": {
+                    "tags": [
+                      false
+                    ]
+                  },
+                  "output": {
+                    "tags": [
+                      false
+                    ]
+                  }
+                },
+                "type": "terraform_data",
+                "values": {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "input": {
+                    "name": "a.example",
+                    "tags": [
+                      "web"
+                    ]
+                  },
+                  "output": {
+                    "name": "a.example",
+                    "tags": [
+                      "web"
+                    ]
+                  },
+                  "triggers_replace": null
+                }
+              }
+            ]
+          }
+        ],
+        "resources": [
+          {
+            "address": "terraform_data.worker[0]",
+            "index": 0,
+            "mode": "managed",
+            "name": "worker",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "input": 0,
+              "output": 0,
+              "triggers_replace": null
+            }
+          },
+          {
+            "address": "terraform_data.worker[1]",
+            "index": 1,
+            "mode": "managed",
+            "name": "worker",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "input": 1,
+              "output": 1,
+              "triggers_replace": null
+            }
+          },
+          {
+            "address": "terraform_data.worker[2]",
+            "index": 2,
+            "mode": "managed",
+            "name": "worker",
+            "provider_name": "terraform.io/builtin/terraform",
+            "schema_version": 0,
+            "sensitive_values": {},
+            "type": "terraform_data",
+            "values": {
+              "id": "00000000-0000-4000-8000-000000000008",
+              "input": 2,
+              "output": 2,
+              "triggers_replace": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.worker[0]",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "input": 0,
+          "output": 0,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "input": 0,
+          "output": 0,
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "index": 0,
+      "mode": "managed",
+      "name": "worker",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "terraform_data.worker[1]",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "input": 1,
+          "output": 1,
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "input": 1,
+          "output": 1,
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "index": 1,
+      "mode": "managed",
+      "name": "worker",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "action_reason": "delete_because_count_index",
+      "address": "terraform_data.worker[2]",
+      "change": {
+        "actions": [
+          "delete"
+        ],
+        "after": null,
+        "after_sensitive": false,
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "input": 2,
+          "output": 2,
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "index": 2,
+      "mode": "managed",
+      "name": "worker",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].terraform_data.boot_disk",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "input": "a.example-boot",
+          "output": "a.example-boot",
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "input": "a.example-boot",
+          "output": "a.example-boot",
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"]",
+      "name": "boot_disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].terraform_data.firewall",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "input": "a.example-fw",
+          "output": "a.example-fw",
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "input": "a.example-fw",
+          "output": "a.example-fw",
+          "triggers_replace": null
+        },
+        "before_sensitive": {}
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"]",
+      "name": "firewall",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].terraform_data.instance",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "input": {
+            "name": "a.example",
+            "tags": [
+              "web",
+              "db"
+            ]
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "tags": [
+              false,
+              false
+            ]
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "input": {
+            "tags": [
+              false,
+              false
+            ]
+          },
+          "output": true
+        },
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "input": {
+            "name": "a.example",
+            "tags": [
+              "web"
+            ]
+          },
+          "output": {
+            "name": "a.example",
+            "tags": [
+              "web"
+            ]
+          },
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": {
+            "tags": [
+              false
+            ]
+          },
+          "output": {
+            "tags": [
+              false
+            ]
+          }
+        }
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"]",
+      "name": "instance",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].terraform_data.boot_disk",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": "b.example-boot",
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"]",
+      "name": "boot_disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].terraform_data.firewall",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": "b.example-fw",
+          "triggers_replace": null
+        },
+        "after_sensitive": {},
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"]",
+      "name": "firewall",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].terraform_data.instance",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "name": "b.example",
+            "tags": [
+              "web"
+            ]
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "tags": [
+              false
+            ]
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {
+            "tags": [
+              false
+            ]
+          },
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"]",
+      "name": "instance",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[0]",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": {
+            "index": 0,
+            "size": 10
+          },
+          "output": {
+            "index": 0,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "input": {
+            "index": 0,
+            "size": 10
+          },
+          "output": {
+            "index": 0,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": {},
+          "output": {}
+        }
+      },
+      "index": 0,
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"].module.disks",
+      "name": "disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"a.example\"].module.disks.terraform_data.disk[1]",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "after": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "input": {
+            "index": 1,
+            "size": 10
+          },
+          "output": {
+            "index": 1,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {},
+        "before": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "input": {
+            "index": 1,
+            "size": 10
+          },
+          "output": {
+            "index": 1,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "before_sensitive": {
+          "input": {},
+          "output": {}
+        }
+      },
+      "index": 1,
+      "mode": "managed",
+      "module_address": "module.hosts[\"a.example\"].module.disks",
+      "name": "disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].module.disks.terraform_data.disk[0]",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "index": 0,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "index": 0,
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"].module.disks",
+      "name": "disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.hosts[\"b.example\"].module.disks.terraform_data.disk[1]",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "index": 1,
+            "size": 10
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "index": 1,
+      "mode": "managed",
+      "module_address": "module.hosts[\"b.example\"].module.disks",
+      "name": "disk",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.13.9",
+  "timestamp": "2000-01-01T00:00:00Z"
+}
