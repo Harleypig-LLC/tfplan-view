@@ -1,0 +1,27 @@
+┌─────────┬────────┬────────────────┬──────────────────────────┬───────────────┐
+│ CONFIG  │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL        │
+├─────────┼────────┼────────────────┼──────────────────────────┼───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.boot_disk │               │
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.firewall  │               │
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.instance  │               │
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ module.disks.            │               │
+│         │        │                │ terraform_data.disk[0]   │               │
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ module.disks.            │               │
+│         │        │                │ terraform_data.disk[1]   │               │
+│ modules │ update │ terraform_data │ module.                  │ input, output │
+│         │        │                │ hosts["a.example"].      │               │
+│         │        │                │ terraform_data.instance  │               │
+│ modules │ delete │ terraform_data │ terraform_data.worker[2] │               │
+└─────────┴────────┴────────────────┴──────────────────────────┴───────────────┘
+
+Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean

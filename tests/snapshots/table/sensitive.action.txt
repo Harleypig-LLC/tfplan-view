@@ -1,0 +1,15 @@
+┌───────────┬────────┬────────────────┬──────────────────────────┬─────────────┐
+│ CONFIG    │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL      │
+├───────────┼────────┼────────────────┼──────────────────────────┼─────────────┤
+│ sensitive │ create │ terraform_data │ terraform_data.created   │             │
+│ sensitive │ update │ terraform_data │ terraform_data.in_list   │ input,      │
+│           │        │                │                          │ output      │
+│ sensitive │ update │ terraform_data │ terraform_data.in_map    │ input,      │
+│           │        │                │                          │ output      │
+│ sensitive │ update │ terraform_data │ terraform_data.top       │ input,      │
+│           │        │                │                          │ output      │
+│ sensitive │ update │                │ output.secret_out        │             │
+│ sensitive │ delete │ terraform_data │ terraform_data.destroyed │             │
+└───────────┴────────┴────────────────┴──────────────────────────┴─────────────┘
+
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 clean

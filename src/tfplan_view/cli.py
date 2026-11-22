@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 from tfplan_view import __version__
 from tfplan_view.model import load_config
+from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
 
@@ -85,7 +86,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ascii",
         action="store_true",
-        help="draw the tree with ASCII characters instead of box drawing",
+        help="draw the tree or the table with ASCII characters instead of box drawing",
+    )
+
+    parser.add_argument(
+        "--no-wrap",
+        action="store_true",
+        help="never wrap to the terminal's width, so each table row is one "
+        "line (for grep)",
     )
 
     parser.add_argument(
@@ -110,10 +118,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{PROG}: --interactive is not implemented yet (#8)", file=sys.stderr)
         return EXIT_USAGE
 
-    if args.format == "table":
-        print(f"{PROG}: --format table is not implemented yet (#6)", file=sys.stderr)
-        return EXIT_USAGE
-
     try:
         sources = resolve_sources(args.sources)
     except UsageError as exc:
@@ -132,21 +136,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_INPUT
 
     out = sys.stdout
-    unicode_ok = can_encode(out, "".join(UNICODE_GLYPHS))
+    glyphs = UNICODE_TABLE_GLYPHS if args.format == "table" else "".join(UNICODE_GLYPHS)
+    unicode_ok = can_encode(out, glyphs)
 
     # Plan text the stream cannot encode is written as backslash escapes
     # rather than raising UnicodeEncodeError partway through the tree.
     if isinstance(out, io.TextIOWrapper):
         out.reconfigure(errors="backslashreplace")
 
-    text = render_tree(
-        configs,
-        group=args.group,
-        detailed=args.detailed,
-        color=use_color(args.no_color),
-        ascii=args.ascii or not unicode_ok,
-        width=output_width(),
-    )
+    width = None if args.no_wrap else output_width()
+    options = {
+        "group": args.group,
+        "detailed": args.detailed,
+        "color": use_color(args.no_color),
+        "ascii": args.ascii or not unicode_ok,
+    }
+
+    if args.format == "table":
+        text = render_table(configs, width=width, **options)
+
+    else:
+        # The tree takes no "no width"; one no line can reach is the same.
+        text = render_tree(configs, width=width or sys.maxsize, **options)
 
     try:
         out.write(text)

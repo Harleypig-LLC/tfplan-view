@@ -1,0 +1,32 @@
+┌───────────┬────────┬────────────────┬──────────────────────────┬─────────────┐
+│ CONFIG    │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL      │
+├───────────┼────────┼────────────────┼──────────────────────────┼─────────────┤
+│ sensitive │ create │ terraform_data │ terraform_data.created   │             │
+│   input.nested.deeper[0] = (sensitive)                                       │
+├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
+│ sensitive │ update │ terraform_data │ terraform_data.in_list   │ input,      │
+│           │        │                │                          │ output      │
+│   id = "00000000-0000-4000-8000-000000000001"                                │
+│   input[0].name = "first"                                                    │
+│   input[0].token = (sensitive)                                               │
+│   input[1].name = "second"                                                   │
+│   input[1].token = "visible-list-value"                                      │
+├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
+│ sensitive │ update │ terraform_data │ terraform_data.in_map    │ input,      │
+│           │        │                │                          │ output      │
+│   id = "00000000-0000-4000-8000-000000000002"                                │
+│   input.plain = "visible-map-value"                                          │
+│   input.secret = (sensitive)                                                 │
+├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
+│ sensitive │ update │ terraform_data │ terraform_data.top       │ input,      │
+│           │        │                │                          │ output      │
+│   id = "00000000-0000-4000-8000-000000000003"                                │
+│   input = (sensitive)                                                        │
+├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
+│ sensitive │ update │                │ output.secret_out        │             │
+│   (sensitive)                                                                │
+├───────────┬────────┬────────────────┬──────────────────────────┬─────────────┤
+│ sensitive │ delete │ terraform_data │ terraform_data.destroyed │             │
+└───────────┴────────┴────────────────┴──────────────────────────┴─────────────┘
+
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 clean

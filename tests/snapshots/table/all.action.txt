@@ -1,0 +1,103 @@
+┌───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┐
+│ CONFIG        │ ACTION  │ TYPE           │ ADDRESS         │ DETAIL          │
+├───────────────┼─────────┼────────────────┼─────────────────┼─────────────────┤
+│ empty_unknown │ create  │ local_file     │ local_file.     │                 │
+│               │         │                │ empty_content   │                 │
+│ empty_unknown │ create  │ random_id      │ random_id.      │                 │
+│               │         │                │ pending         │                 │
+│ empty_unknown │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ created         │                 │
+│ empty_unknown │ create  │                │ output.         │                 │
+│               │         │                │ empty_out       │                 │
+│ empty_unknown │ create  │                │ output.         │                 │
+│               │         │                │ unknown_out     │                 │
+│ every_action  │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ created         │                 │
+│ modules       │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ boot_disk       │                 │
+│ modules       │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ firewall        │                 │
+│ modules       │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ instance        │                 │
+│ modules       │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].module.     │                 │
+│               │         │                │ disks.          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ disk[0]         │                 │
+│ modules       │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].module.     │                 │
+│               │         │                │ disks.          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ disk[1]         │                 │
+│ sensitive     │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ created         │                 │
+│ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ becomes_unknown │                 │
+│ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ empties_updated │                 │
+│ every_action  │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ updated         │                 │
+│ modules       │ update  │ terraform_data │ module.         │ input, output   │
+│               │         │                │ hosts["a.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ instance        │                 │
+│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ in_list         │                 │
+│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ in_map          │                 │
+│ sensitive     │ update  │ terraform_data │ terraform_data. │ input, output   │
+│               │         │                │ top             │                 │
+│ sensitive     │ update  │                │ output.         │                 │
+│               │         │                │ secret_out      │                 │
+│ every_action  │ replace │ local_file     │ local_file.     │ (-/+) content,  │
+│               │         │                │ replaced_file   │ content_base64s │
+│               │         │                │                 │ ha256,          │
+│               │         │                │                 │ content_base64s │
+│               │         │                │                 │ ha512,          │
+│               │         │                │                 │ content_md5,    │
+│               │         │                │                 │ content_sha1,   │
+│               │         │                │                 │ content_sha256, │
+│               │         │                │                 │ content_sha512, │
+│               │         │                │                 │ id              │
+│ every_action  │ replace │ terraform_data │ terraform_data. │ (-/+) id,       │
+│               │         │                │ replaced        │ output,         │
+│               │         │                │                 │ triggers_replac │
+│               │         │                │                 │ e               │
+│ every_action  │ replace │ terraform_data │ terraform_data. │ (+/-) id,       │
+│               │         │                │ replaced_cbd    │ output,         │
+│               │         │                │                 │ triggers_replac │
+│               │         │                │                 │ e               │
+│ forget_import │ replace │ random_id      │ random_id.      │ (-/+,           │
+│               │         │                │ imported_replac │ importing)      │
+│               │         │                │ ed              │ b64_std,        │
+│               │         │                │                 │ b64_url, dec,   │
+│               │         │                │                 │ hex, id,        │
+│               │         │                │                 │ keepers         │
+│ every_action  │ delete  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ destroyed       │                 │
+│ modules       │ delete  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ worker[2]       │                 │
+│ sensitive     │ delete  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ destroyed       │                 │
+│ every_action  │ move    │ terraform_data │ terraform_data. │ (from           │
+│               │         │                │ renamed_new     │ terraform_data. │
+│               │         │                │                 │ renamed_old)    │
+│ forget_import │ import  │ random_id      │ random_id.      │                 │
+│               │         │                │ imported        │                 │
+│ forget_import │ forget  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ forgotten       │                 │
+└───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
+
+Summary: 1 failed (broken); 5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3); 1 clean (no_changes)

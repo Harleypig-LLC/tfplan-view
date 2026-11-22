@@ -242,17 +242,70 @@ def test_ascii_reaches_the_renderer(capsys):
     assert "|-- create" in out
 
 
-@pytest.mark.parametrize(
-    ("argv", "issue"),
-    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
-    ids=["table", "interactive"],
-)
-def test_unbuilt_outputs_exit_2_and_print_nothing(capsys, argv, issue):
-    status, out, err = run(capsys, *argv, f"m={FIXTURE_PLANS}/modules.json")
+def test_the_interactive_interface_exits_2_and_prints_nothing(capsys):
+    status, out, err = run(capsys, "--interactive", f"m={FIXTURE_PLANS}/modules.json")
 
     assert status == EXIT_USAGE
     assert out == ""
-    assert f"not implemented yet ({issue})" in err
+    assert "not implemented yet (#8)" in err
+
+
+def test_format_table_renders_the_table(capsys):
+    status, out, _ = run(
+        capsys,
+        "--format",
+        "table",
+        "--group",
+        "action",
+        f"m={FIXTURE_PLANS}/modules.json",
+    )
+
+    assert status == EXIT_OK
+    assert out.startswith("┌")
+    assert "│ m      │ delete │ terraform_data │ terraform_data.worker[2]" in out
+    assert out.endswith("Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean\n")
+
+
+def test_detailed_reaches_the_table(capsys):
+    _, out, _ = run(
+        capsys, "--format", "table", "--detailed", f"m={FIXTURE_PLANS}/modules.json"
+    )
+
+    assert '│   input.name = "b.example"' in out
+
+
+def test_the_table_wraps_to_80_off_a_terminal(capsys):
+    _, out, _ = run(capsys, "--format", "table", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert max(len(line) for line in out.splitlines()[:-1]) <= 80
+    assert not any(
+        'module.hosts["b.example"].module.disks.terraform_data.disk[0]' in line
+        for line in out.splitlines()
+    )
+
+
+@pytest.mark.parametrize("format_", ["tree", "table"])
+def test_no_wrap_keeps_every_row_on_one_line(capsys, format_):
+    _, out, _ = run(
+        capsys,
+        "--format",
+        format_,
+        "--no-wrap",
+        f"e={FIXTURE_PLANS}/every_action.json",
+        f"m={FIXTURE_PLANS}/modules.json",
+    )
+
+    lines = out.splitlines()
+    assert max(len(line) for line in lines) > 80
+
+    if format_ == "table":
+        assert any(
+            'module.hosts["b.example"].module.disks.terraform_data.disk[0]' in line
+            for line in lines
+        )
+
+    else:
+        assert any(line.endswith("content_sha512, id]") for line in lines)
 
 
 def test_no_colour_when_stdout_is_not_a_terminal(capsys, monkeypatch):
@@ -315,19 +368,14 @@ def test_python_dash_m_runs_the_cli():
 # --- unbuilt outputs are refused before any plan is read -------------------
 
 
-@pytest.mark.parametrize(
-    ("argv", "issue"),
-    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
-    ids=["table", "interactive"],
-)
-def test_unbuilt_outputs_are_refused_before_reading_sources(
-    capsys, tmp_path, argv, issue
-):
-    status, out, err = run(capsys, *argv, f"x={tmp_path}/missing.json", "nodir")
+def test_the_interactive_interface_is_refused_before_reading_sources(capsys, tmp_path):
+    status, out, err = run(
+        capsys, "--interactive", f"x={tmp_path}/missing.json", "nodir"
+    )
 
     assert status == EXIT_USAGE
     assert out == ""
-    assert f"not implemented yet ({issue})" in err
+    assert "not implemented yet (#8)" in err
     assert "missing.json" not in err
 
 
@@ -353,6 +401,31 @@ def test_a_stream_that_cannot_encode_box_glyphs_gets_ascii(monkeypatch, encoding
     assert status == EXIT_OK
     assert "|-- create" in output
     assert "├" not in output
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_a_stream_that_cannot_encode_box_glyphs_gets_an_ascii_table(
+    monkeypatch, encoding
+):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main(["--format", "table", f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    assert status == EXIT_OK
+    assert output.startswith("+-")
+    assert "| m " in output
+    assert "│" not in output
+
+
+def test_a_utf8_stream_keeps_the_box_table(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch, "utf-8")
+
+    main(["--format", "table", f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    assert buffer.getvalue().decode("utf-8").startswith("┌─")
 
 
 def test_plan_text_the_stream_cannot_encode_is_escaped_not_raised(monkeypatch):

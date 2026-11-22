@@ -1,0 +1,45 @@
+┌─────────┬────────┬────────────────┬──────────────────────────┬───────────────┐
+│ CONFIG  │ ACTION │ TYPE           │ ADDRESS                  │ DETAIL        │
+├─────────┼────────┼────────────────┼──────────────────────────┼───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.boot_disk │               │
+│   input = "b.example-boot"                                                   │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.firewall  │               │
+│   input = "b.example-fw"                                                     │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ terraform_data.instance  │               │
+│   input.name = "b.example"                                                   │
+│   input.tags[0] = "web"                                                      │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ module.disks.            │               │
+│         │        │                │ terraform_data.disk[0]   │               │
+│   input.index = 0                                                            │
+│   input.size = 10                                                            │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ create │ terraform_data │ module.                  │               │
+│         │        │                │ hosts["b.example"].      │               │
+│         │        │                │ module.disks.            │               │
+│         │        │                │ terraform_data.disk[1]   │               │
+│   input.index = 1                                                            │
+│   input.size = 10                                                            │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ update │ terraform_data │ module.                  │ input, output │
+│         │        │                │ hosts["a.example"].      │               │
+│         │        │                │ terraform_data.instance  │               │
+│   id = "00000000-0000-4000-8000-000000000005"                                │
+│   input.name = "a.example"                                                   │
+│   input.tags[0] = "web"                                                      │
+│   input.tags[1] = "db"                                                       │
+├─────────┬────────┬────────────────┬──────────────────────────┬───────────────┤
+│ modules │ delete │ terraform_data │ terraform_data.worker[2] │               │
+└─────────┴────────┴────────────────┴──────────────────────────┴───────────────┘
+
+Summary: 0 failed; 1 with changes (+5 ~1 -1); 0 clean
