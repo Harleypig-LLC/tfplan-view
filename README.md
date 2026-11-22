@@ -472,7 +472,9 @@ value is shown as a fixed string, `<masked old data>` in a prior value and
 `<masked new data>` in a planned one (and in an address, an output or
 anywhere else with no prior side), never as its length or a hash; a
 masked map key is `<masked new data>#1`, `<masked new data>#2`, and so
-on, or `<masked old data>#1` in a prior value.
+on. A prior value's key reads the same where the planned value holds that
+key too, so an unchanged key pairs with itself; a key only the prior
+value holds is `<masked old data>#1`, and so on.
 
 **A prior value is kept for an update or a replace only**, so the tree can
 show what changes. A create, a delete, a move, an import and a forget keep
@@ -484,28 +486,30 @@ mask is remembered on the same terms, so a rotated password's old value
 is masked wherever else the plan copies it. Where a path is masked on
 both sides, the two real values are compared while both are in hand, and
 only the answer, equal or not, is kept: it is what lets the tree leave an
-unchanged secret out.
+unchanged secret out. List elements are compared as the tree pairs them,
+so a secret in an element that moved to another index is compared with
+itself.
 
 Both values are masked by two rules, and either alone leaks on real
 plans:
 
 - **By mark.** Anything a side's own marks (`before_sensitive` or
-  `after_sensitive`) mark, at any depth; a list whose marks are a
-  different length from it; a value whose marks have a
-  different shape and mark anything; and the whole value of an output that
-  is marked or declared `sensitive`. Where a value is masked, what the plan
-  says is unknown under it is reduced to one true or false. A marked value
-  that is empty (`null`, `""`, `[]`, `{}`, or a container holding only
-  those) is not masked and gets no `--explain-masking` entry: it is kept
-  empty, its keys dropped, and left out like any empty value.
-- **By value.** Every value found under a mark, each side under its own
-  marks, and every value and default of a variable declared `sensitive`, is
-  remembered. Any string, map key or instance key that equals a
-  remembered string is masked, and so is one containing a remembered
-  string long enough to search for (below). A number is compared by
-  value, so `8080`, `8080.0` and `"8080"` all match a sensitive `8080`.
-  This catches the copies providers make into attributes nothing marks,
-  such as a computed `output` derived from a sensitive `input`.
+  `after_sensitive`) mark, at any depth; a list whose marks are a different
+  length from it, or a value whose marks have a different shape, where those
+  marks mark anything; and the whole value of an output that is marked or
+  declared `sensitive`. Where a value is masked, what the plan says is unknown
+  under it is reduced to one true or false. A marked value that is empty
+  (`null`, `""`, `[]`, `{}`, or a container holding only those) is not masked
+  and gets no `--explain-masking` entry: it is kept empty, its keys dropped,
+  and left out like any empty value.
+- **By value.** In every config of the run, every value found under a mark,
+  each side under its own marks, and every value and default of a variable
+  declared `sensitive`, is remembered. Any string, map key or instance key
+  that equals a remembered string is masked, and so is one containing a
+  remembered string long enough to search for (below). A number is compared by
+  value, so `8080`, `8080.0` and `"8080"` all match a sensitive `8080`. This
+  catches the copies providers make into attributes nothing marks, such as a
+  computed `output` derived from a sensitive `input`.
 
 **A whole-marked output is masked, and nothing inside it is remembered.**
 Where an output's mark falls on a whole object, map, list or set, or its
@@ -565,7 +569,8 @@ Each entry is the config, what was masked (a `value`, a map `key`, an
 `instance key`, a `previous address` or a `deposed key`) and its path,
 then the rule: `mark`, `exact`, `substring`, or `unparsed` for a previous
 address masked whole. A by-value entry adds where the matching secret was
-first collected, as a resource's `before` or `after` path, an
+first collected, named after its config where another config held it,
+as a resource's `before` or `after` path, an
 `output.<name>`, a `var.<name>` value or a module variable's `default`,
 and how many other places held it (a resource and path count once,
 before and after together). Addresses are always shown masked, including

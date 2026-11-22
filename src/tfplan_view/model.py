@@ -19,7 +19,8 @@ Masking runs two rules, and each one alone leaks on real plans:
 * **By mark.** A path a side's marks (``before_sensitive`` or
   ``after_sensitive``) mark true, at any depth, is
   replaced by the side's marker, and so is a list whose marks are a different
-  length, or a value whose marks have a different shape and mark anything.
+  length or a value whose marks have a different shape, where the marks
+  mark anything.
   So is every value of an output whose change or declaration is sensitive.
   A value the rule would mask that is empty (``null``, ``""``, ``[]``,
   ``{}``, or a container of nothing else) is kept empty instead, with no
@@ -309,8 +310,30 @@ class _RawPlan(_PlanSide):
 _RawModuleCall.model_rebuild()
 
 
+# What each Pydantic error type a plan can raise means, in words. Written
+# here rather than taken from Pydantic's ``msg``, which can quote the input.
+_ERROR_WORDS = {
+    "missing": "a required field is missing",
+    "string_type": "expected a string",
+    "int_type": "expected an integer",
+    "int_from_float": "expected an integer",
+    "bool_type": "expected true or false",
+    "list_type": "expected a list",
+    "dict_type": "expected an object",
+    "model_type": "expected an object",
+    "model_attributes_type": "expected an object",
+    "none_required": "expected null",
+    "value_error": "not a valid value",
+}
+
+
+def _error_words(kind: str) -> str:
+    """A Pydantic error type in words; an unlisted type is its own name."""
+    return _ERROR_WORDS.get(kind, kind)
+
+
 def _describe(error: ValidationError) -> str:
-    """Name a validation error by its type and top-level section only.
+    """Name a validation error in words and its top-level section only.
 
     Pydantic's ``msg`` interpolates the input for several error types, and
     a location below the section can hold a key from the plan (a variable
@@ -332,11 +355,11 @@ def _describe(error: ValidationError) -> str:
 
     more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
 
-    return f"invalid plan JSON{where}: {first['type']}{more}"
+    return f"invalid plan JSON{where}: {_error_words(first['type'])}{more}"
 
 
 def _model_error(error: ValidationError) -> str:
-    types = sorted({e["type"] for e in error.errors(include_input=False)})
+    types = sorted({_error_words(e["type"]) for e in error.errors(include_input=False)})
     return f"cannot be modelled ({', '.join(types)})"
 
 
@@ -369,12 +392,17 @@ class Change(_Ours):
     ``after`` is the masked planned value. ``after_unknown`` mirrors
     ``after``'s shape with ``True`` wherever the value is not known until
     apply (absent from ``after``); under a mask it is a single bool. A
-    masked map key is ``<masked>#n`` in each, numbered in the sorted order
-    of that value's original keys. ``replace_paths`` are the attribute
-    paths that force a replace; one through a key the by-value rule masks
-    is cut short before that key. ``unchanged`` are the paths masked on
-    both sides whose real values are equal: the one result of comparing
-    them, made while both are in hand, and all that is kept of it.
+    masked map key is ``<masked>#n``, numbered in the sorted order of that
+    value's original keys; a key ``before`` holds and the paired map in
+    ``after`` holds too takes ``after``'s name, so the two pair, and only
+    the keys ``before`` alone holds are numbered as ``<masked old
+    data>#n``. ``replace_paths`` are the attribute paths that force a
+    replace; one through a key the by-value rule masks is cut short before
+    that key. ``unchanged`` are the paths masked on both sides whose real
+    values are equal, in the diff's coordinates (``after``'s index for a
+    list element paired by :func:`pair_elements`): the one result of
+    comparing them, made while both are in hand, and all that is kept of
+    it.
 
     ``create_before_destroy`` is set for a replace planned ``+/-``;
     ``forget`` for a replace that forgets the old object instead of
@@ -428,12 +456,14 @@ class Origin(_Ours):
     module variable's default. ``side`` is ``before`` or ``after`` for a
     change, ``value`` or ``default`` for a variable. ``path`` leads to the
     mark, never below it, with every map key the by-value rule would mask
-    shown as :data:`MASKED`.
+    shown as :data:`MASKED`. ``config`` names the config it was found in
+    when that is another config of the run, and is None for its own.
     """
 
     item: str
     side: str
     path: tuple[PathStep, ...] = ()
+    config: str | None = None
 
 
 MaskPart = Literal["value", "key", "instance key", "previous address", "deposed key"]
@@ -482,26 +512,62 @@ def load_config(source: Source) -> ConfigPlan:
     return build_config(load_plan(source))
 
 
+def load_configs(sources: Iterable[Source]) -> list[ConfigPlan]:
+    """Read every source of one run and build their models together, so a
+    secret one config holds is masked in all of them. Raises InputError."""
+    return build_configs([load_plan(source) for source in sources])
+
+
 def build_config(plan: Plan) -> ConfigPlan:
-    """Build one config's model from a loaded plan. Raises InputError.
+    """Build one config's model from a loaded plan. Raises InputError."""
+    [config] = build_configs([plan])
 
-    Error messages name the config and what is wrong, never a value from the
-    plan: the file holds secrets.
+    return config
+
+
+def build_configs(plans: Sequence[Plan]) -> list[ConfigPlan]:
+    """Build the models of one run's configs. Raises InputError.
+
+    Secrets are collected from every config before any is masked, an
+    errored plan's included, so a secret copied from one config into
+    another (by remote state, say) is masked in both. Error messages name
+    the config and what is wrong, never a value from the plan: the file
+    holds secrets.
     """
-    if plan.data is None:
-        return ConfigPlan(name=plan.name, failed=True)
+    raws: list[_RawPlan | None] = []
 
-    _check_is_plan(plan.name, plan.data)
+    for plan in plans:
+        raw = None
 
-    try:
-        raw = _RawPlan.model_validate(plan.data)
-    except ValidationError as exc:
-        raise InputError(f"{plan.name}: {_describe(exc)}") from None
+        if plan.data is not None:
+            _check_is_plan(plan.name, plan.data)
 
-    if raw.errored:
-        return ConfigPlan(name=plan.name, failed=True)
+            try:
+                raw = _RawPlan.model_validate(plan.data)
+            except ValidationError as exc:
+                raise InputError(f"{plan.name}: {_describe(exc)}") from None
 
-    return _build(plan.name, raw)
+        raws.append(raw)
+
+    secrets = _Secrets()
+
+    for plan, raw in zip(plans, raws, strict=True):
+        if raw is not None:
+            _collect(plan.name, raw, secrets)
+
+    # Every config's items are named before any is masked: a mask in one
+    # can be explained by a secret found in another.
+    prepared = [
+        _prepare(plan.name, raw, secrets) if raw is not None else None
+        for plan, raw in zip(plans, raws, strict=True)
+    ]
+
+    return [
+        ConfigPlan(name=plan.name, failed=True)
+        if raw is None or raw.errored or ready is None
+        else _build(plan.name, raw, ready, secrets)
+        for plan, raw, ready in zip(plans, raws, prepared, strict=True)
+    ]
 
 
 def _check_is_plan(name: str, data: dict[str, Any]) -> None:
@@ -518,33 +584,55 @@ def _check_is_plan(name: str, data: dict[str, Any]) -> None:
         raise InputError(f"{name}: not a plan (no resource_changes or planned_values)")
 
 
-def _build(name: str, raw: _RawPlan) -> ConfigPlan:
-    resource_changes = raw.resource_changes or []
-    output_changes = sorted((raw.output_changes or {}).items())
-    root = (raw.configuration and raw.configuration.root_module) or _RawModule()
+def _root(raw: _RawPlan) -> _RawModule:
+    return (raw.configuration and raw.configuration.root_module) or _RawModule()
 
-    secrets = _Secrets()
+
+def _sensitive_outputs(raw: _RawPlan) -> set[str]:
+    return {key for key, decl in _root(raw).outputs.items() if decl.sensitive}
+
+
+def _collect(name: str, raw: _RawPlan, secrets: _Secrets) -> None:
+    """Collect one config's secrets for the by-value rule."""
+    sensitive_outputs = _sensitive_outputs(raw)
 
     # Every entry contributes, no-op and read included: a secret held by a
     # resource that is not changing can still be copied into one that is.
-    for index, entry in enumerate(resource_changes):
+    for index, entry in enumerate(raw.resource_changes or []):
         change = entry.change
-        secrets.add_marked(
-            change.before, change.before_sensitive, _Found(index, "before")
-        )
-        secrets.add_marked(change.after, change.after_sensitive, _Found(index, "after"))
+        before, after = _Found(name, index, "before"), _Found(name, index, "after")
+        secrets.add_marked(change.before, change.before_sensitive, before)
+        secrets.add_marked(change.after, change.after_sensitive, after)
 
-    sensitive_outputs = {key for key, decl in root.outputs.items() if decl.sensitive}
-
-    for key, change in output_changes:
+    for key, change in sorted((raw.output_changes or {}).items()):
         before_marks, after_marks = _output_marks(key, change, sensitive_outputs)
         item = OUTPUT_ITEM + key
         # An output collects no whole-marked container (_marked_leaves).
-        before, after = _Found(item, "before"), _Found(item, "after")
+        before, after = _Found(name, item, "before"), _Found(name, item, "after")
         secrets.add_marked(change.before, before_marks, before, containers=False)
         secrets.add_marked(change.after, after_marks, after, containers=False)
 
-    _add_sensitive_variables(secrets, root, raw.variables or {})
+    _add_sensitive_variables(name, secrets, _root(raw), raw.variables or {})
+
+
+class _Prepared(NamedTuple):
+    keys: dict[_KeyId, tuple[Masked, _Match]]
+    addresses: list[Address | None]
+
+
+def _prepare(name: str, raw: _RawPlan, secrets: _Secrets) -> _Prepared | None:
+    """Build one config's addresses and name its items for the notes.
+
+    An errored plan's entries are named by position only: its addresses
+    are never built, so a key in one is never shown. Returns None for it.
+    """
+    resource_changes = raw.resource_changes or []
+
+    if raw.errored:
+        secrets.items[name] = [
+            f"resource_changes[{index}]" for index in range(len(resource_changes))
+        ]
+        return None
 
     # Every instance key is numbered before any address is built, in the
     # order the plan holds them: module keys, the index, then the keys of a
@@ -563,10 +651,22 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
             where = f"{name}: resource_changes[{index}]"
             raise InputError(f"{where}: {_model_error(exc)}") from None
 
-    secrets.items = [
+    secrets.items[name] = [
         address.full if address else f"resource_changes[{index}]"
         for index, address in enumerate(addresses)
     ]
+
+    return _Prepared(keys, addresses)
+
+
+def _build(
+    name: str, raw: _RawPlan, prepared: _Prepared, secrets: _Secrets
+) -> ConfigPlan:
+    resource_changes = raw.resource_changes or []
+    output_changes = sorted((raw.output_changes or {}).items())
+    sensitive_outputs = _sensitive_outputs(raw)
+    keys, addresses = prepared
+    secrets.start(name)
 
     changes: list[Change] = []
 
@@ -692,7 +792,7 @@ def _resource_change(
             item,
             attributes=True,
             side="before",
-            other=(change.after, change.after_sensitive),
+            other=(change.after, change.after_unknown, after),
         )
         unchanged = tuple(secrets.unchanged)
         replace_paths = tuple(
@@ -790,7 +890,7 @@ def _output_change(
             None,
             OUTPUT_ITEM + key,
             side="before",
-            other=(change.after, after_marks),
+            other=(change.after, change.after_unknown, after),
         )
         unchanged = tuple(secrets.unchanged)
 
@@ -1215,8 +1315,9 @@ def _masks_whole(value: Any, marks: Any) -> bool:
 
     if isinstance(marks, list) and isinstance(value, list):
         # Elements past the marks would otherwise be neither collected nor
-        # masked, so a length mismatch masks the list.
-        return len(marks) != len(value)
+        # masked, so a length mismatch masks the list, unless no mark in it
+        # is true: then it says nothing is sensitive.
+        return len(marks) != len(value) and _any_true(marks)
 
     if isinstance(marks, dict) and isinstance(value, dict):
         return False
@@ -1255,13 +1356,16 @@ def _marked_leaves(
                 yield from _marked_leaves(value[key], sub, (*path, key), containers)
 
     elif isinstance(marks, list) and isinstance(value, list):
-        for i, (item, sub) in enumerate(zip(value, marks, strict=True)):
+        # Of different lengths only when no mark is true (_masks_whole).
+        for i, (item, sub) in enumerate(zip(value, marks, strict=False)):
             yield from _marked_leaves(item, sub, (*path, i), containers)
 
 
 class _Found(NamedTuple):
-    """Where a value was collected: a resource_changes index or a name."""
+    """Where a value was collected: the config, and a resource_changes
+    index or a name in it."""
 
+    config: str
     ref: int | str
     side: str
     path: tuple[str | int, ...] = ()
@@ -1300,7 +1404,10 @@ def _plain(number: Decimal) -> str:
 
 
 def _add_sensitive_variables(
-    secrets: _Secrets, root: _RawModule, values: dict[str, _RawVariableValue]
+    config: str,
+    secrets: _Secrets,
+    root: _RawModule,
+    values: dict[str, _RawVariableValue],
 ) -> None:
     """Collect root variables' values and every declared default, if sensitive.
 
@@ -1310,7 +1417,8 @@ def _add_sensitive_variables(
     """
     for key, decl in root.variables.items():
         if decl.sensitive and key in values:
-            secrets.add_marked(values[key].value, True, _Found(f"var.{key}", "value"))
+            found = _Found(config, f"var.{key}", "value")
+            secrets.add_marked(values[key].value, True, found)
 
     stack: list[tuple[str, _RawModule]] = [("", root)]
 
@@ -1319,7 +1427,7 @@ def _add_sensitive_variables(
 
         for key, decl in module.variables.items():
             if decl.sensitive and "default" in decl.model_fields_set:
-                found = _Found(f"{prefix}var.{key}", "default")
+                found = _Found(config, f"{prefix}var.{key}", "default")
                 secrets.add_marked(decl.default, True, found)
 
         stack.extend(
@@ -1332,23 +1440,31 @@ def _add_sensitive_variables(
 class _Secrets:
     """The values collected for the by-value rule, and both rules applied.
 
-    Each collected value keeps every place it was found, so a mask can say
-    where its secret came from. ``items`` names each resource_changes entry
-    once its address is built; ``notes`` gathers a :class:`MaskNote` for
-    every mask applied.
+    Each collected value keeps every place it was found, in every config
+    of the run, so a mask can say where its secret came from. ``items``
+    names each config's resource_changes entries once their addresses are
+    built; ``notes`` gathers a :class:`MaskNote` for every mask applied in
+    the config being built, which :meth:`start` names.
     """
 
     def __init__(self) -> None:
         self._strings: dict[str, list[_Found]] = {}
         self._substrings: dict[str, list[_Found]] = {}
         self._numbers: dict[Decimal, list[_Found]] = {}
-        self.items: list[str] = []
+        self.items: dict[str, list[str]] = {}
         self.notes: list[MaskNote] = []
+        self._config = ""
         self._item = ""
         self._attributes = False
         self._side = "after"
         self._mask = MASKED
+        self._quiet = False
         self.unchanged: list[tuple[str | int, ...]] = []
+
+    def start(self, config: str) -> None:
+        """Begin masking ``config``: its notes start empty."""
+        self._config = config
+        self.notes = []
 
     def add_marked(
         self, value: Any, marks: Any, found: _Found, containers: bool = True
@@ -1428,11 +1544,14 @@ class _Secrets:
         rule: Rule,
         match: _Match | None = None,
     ) -> None:
+        if self._quiet:
+            return
+
         source = self._origin(match.found[0]) if match else None
 
         # Places, not sides: a value both before and after at one path is
         # one place.
-        more = len({(f.ref, f.path) for f in match.found}) - 1 if match else 0
+        more = len({(f.config, f.ref, f.path) for f in match.found}) - 1 if match else 0
 
         note = MaskNote(
             item=item, part=part, path=path, rule=rule, source=source, more=more
@@ -1449,7 +1568,11 @@ class _Secrets:
         # A resource's first step is an attribute name, from its schema; any
         # deeper key is data, so one the by-value rule matches is masked.
         resource = isinstance(found.ref, int)
-        item = self.items[found.ref] if isinstance(found.ref, int) else found.ref
+        item = (
+            self.items[found.config][found.ref]
+            if isinstance(found.ref, int)
+            else found.ref
+        )
 
         path = tuple(
             MASKED
@@ -1460,28 +1583,39 @@ class _Secrets:
             for i, step in enumerate(found.path)
         )
 
-        return Origin(item=item, side=found.side, path=path)
+        config = None if found.config == self._config else found.config
+
+        return Origin(item=item, side=found.side, path=path, config=config)
 
     def _key_names(
-        self, keys: Iterable[str], path: tuple[str | int, ...]
+        self, keys: Iterable[str], path: tuple[str | int, ...], other: _Other
     ) -> dict[str, str]:
         """Each key's shown name: itself, or ``<masked>#n`` if it matches.
 
         Masked keys are numbered in the sorted order of the originals, so
         ``after`` and ``after_unknown`` name the same key the same way, and
-        two masked keys in one map stay two entries. A resource's own
-        attribute names are never masked: they come from its schema.
+        two masked keys in one map stay two entries. On the before side, a
+        key the paired after map holds too takes the after side's name, so
+        the diff pairs it with itself; only the keys before alone holds are
+        numbered, among themselves. A resource's own attribute names are
+        never masked: they come from its schema.
         """
+        attributes = self._attributes and not path
+        shared = {} if attributes else _after_names(other, self.matches)
         names: dict[str, str] = {}
         count = 0
-        attributes = self._attributes and not path
 
         for key in sorted(keys):
             match = None if attributes else self.matches(key)
 
             if match:
-                count += 1
-                names[key] = name = Masked(f"{self._mask}#{count}")
+                name = shared.get(key)
+
+                if name is None:
+                    count += 1
+                    name = Masked(f"{self._mask}#{count}")
+
+                names[key] = name
                 self.note(self._item, "key", (*path, name), match.rule, match)
 
             else:
@@ -1497,7 +1631,7 @@ class _Secrets:
         item: str,
         attributes: bool = False,
         side: str = "after",
-        other: tuple[Any, Any] | None = None,
+        other: tuple[Any, Any, Any] | None = None,
     ) -> tuple[Any, Any]:
         """The masked value and its ``after_unknown``, built in one walk.
 
@@ -1506,13 +1640,17 @@ class _Secrets:
         unknown never show. ``item`` names what the masks are noted against;
         ``attributes`` says the top level is a resource's attributes, and
         ``side`` which side of the change ``value`` is. ``other`` is the
-        other side's raw value and marks, for :attr:`unchanged`: each path
-        masked on both sides whose two values are equal.
+        after side's raw value, raw ``after_unknown`` and masked view, for
+        the before side: a key both sides hold takes one name, and
+        :attr:`unchanged` collects each path masked on both sides whose two
+        values are equal, in the diff's coordinates (after's index for a
+        list element paired as :func:`pair_elements` pairs it).
         """
         self.unchanged = []
         self._item, self._attributes, self._side = item, attributes, side
         self._mask = MASKED_OLD if side == "before" else MASKED
-        masked, unknown_view = self._view(value, marks, unknown, (), other)
+        top = None if other is None else _OtherSide(other[0], other[1], other[2], ())
+        masked, unknown_view = self._view(value, marks, unknown, (), top)
         self._side = "after"
         self._mask = MASKED
 
@@ -1561,26 +1699,17 @@ class _Secrets:
         return value, _any_true(unknown)
 
     def _compare(self, value: Any, other: _Other, path: tuple[str | int, ...]) -> None:
-        """Note ``path`` unchanged when the other side masks an equal value.
+        """Note the pair unchanged when the after side masks an equal value.
 
         Only the result leaves: the real values are compared here, where
-        both are in hand, and neither is kept.
+        both are in hand, and neither is kept. The path noted is the
+        diff's, which ``other`` carries.
         """
-        if other is None:
+        if other is None or not isinstance(other.masked, Masked):
             return
 
-        other_value, other_marks = other
-
-        if other_value is _MISSING or _is_blank(other_value):
-            return
-
-        masked = _masks_whole(other_value, other_marks) or (
-            not isinstance(other_value, dict | list)
-            and self.matches(other_value) is not None
-        )
-
-        if masked and _same_json(value, other_value):
-            self.unchanged.append(path)
+        if _same_json(value, other.value):
+            self.unchanged.append(other.path)
 
     def _view_map(
         self,
@@ -1597,7 +1726,7 @@ class _Secrets:
         out_value: dict[str, Any] = {}
         out_unknown: dict[str, Any] = {}
 
-        names = self._key_names(values.keys() | unknowns.keys(), path)
+        names = self._key_names(values.keys() | unknowns.keys(), path, other)
 
         for key, name in names.items():
             sub_value, sub_unknown = self._view(
@@ -1605,7 +1734,7 @@ class _Secrets:
                 sub_marks.get(key),
                 unknowns.get(key),
                 (*path, name),
-                _other_at(other, key),
+                _other_key(other, key, name),
             )
 
             if sub_value is not _MISSING:
@@ -1635,6 +1764,7 @@ class _Secrets:
 
         out_value: list[Any] = []
         out_unknown: list[Any] = []
+        pairs = self._pairs(values, sub_marks, path, other)
 
         for i in range(max(len(values), len(unknowns))):
             sub_value, sub_unknown = self._view(
@@ -1642,7 +1772,7 @@ class _Secrets:
                 sub_marks[i] if i < len(sub_marks) else None,
                 unknowns[i] if i < len(unknowns) else None,
                 (*path, i),
-                _other_at(other, i),
+                _other_index(other, pairs.get(i)),
             )
 
             if sub_value is not _MISSING:
@@ -1658,31 +1788,167 @@ class _Secrets:
             out_unknown if isinstance(unknown, list) else unknown is True
         )
 
+    def _pairs(
+        self,
+        values: list[Any],
+        marks: list[Any],
+        path: tuple[str | int, ...],
+        other: _Other,
+    ) -> dict[int, int]:
+        """Which after element each before element pairs with, as the diff
+        pairs them: by :func:`pair_elements` over the two masked lists.
 
-# The other side of a change at the same path, as (raw value, marks), or
-# None where there is no other side to compare with.
-_Other = tuple[Any, Any] | None
+        The before side's masked elements are drafted quietly for it, with
+        no note and no comparison, then built for real against their pairs.
+        A list the diff cannot pair has no pairs, so nothing below it is
+        compared: the diff shows such a list's elements whole.
+        """
+        if other is None or not isinstance(other.masked, list) or not values:
+            return {}
+
+        quiet, self._quiet = self._quiet, True
+        drafts = [
+            self._view(item, marks[i] if i < len(marks) else None, None, (*path, i))[0]
+            for i, item in enumerate(values)
+        ]
+        self._quiet = quiet
+
+        return pair_elements(drafts, other.masked)[1]
 
 
-def _other_at(other: _Other, step: str | int) -> _Other:
-    if other is None:
+class _OtherSide(NamedTuple):
+    """The after side where the before side's walk stands: its raw value
+    and raw ``after_unknown``, its masked view, and the diff's path."""
+
+    value: Any
+    unknown: Any
+    masked: Any
+    path: tuple[str | int, ...]
+
+
+# None where there is no after side paired with this place.
+_Other = _OtherSide | None
+
+
+def _after_names(other: _Other, matches: Any) -> dict[str, Masked]:
+    """The masked key names the after view gave the map ``other`` stands on.
+
+    They are rebuilt the way the after view built them: numbered in the
+    sorted order of the keys of its value and its ``after_unknown``.
+    """
+    if other is None or not isinstance(other.masked, dict):
+        return {}
+
+    keys = set(other.value) if isinstance(other.value, dict) else set()
+
+    if isinstance(other.unknown, dict):
+        keys |= other.unknown.keys()
+
+    names: dict[str, Masked] = {}
+
+    for key in sorted(keys):
+        if matches(key):
+            names[key] = Masked(f"{MASK_NEW}#{len(names) + 1}")
+
+    return names
+
+
+def _other_key(other: _Other, key: str, name: str) -> _Other:
+    # A key the after map does not hold, or a map after masks or replaces
+    # whole, has no pair to compare with.
+    if (
+        other is None
+        or not isinstance(other.value, dict)
+        or not isinstance(other.masked, dict)
+        or key not in other.value
+    ):
         return None
 
-    value, marks = other
+    unknown = other.unknown.get(key) if isinstance(other.unknown, dict) else None
 
-    if isinstance(step, int):
-        values = value if isinstance(value, list) else []
-        sub = marks if isinstance(marks, list) else []
-        has = step < len(values)
+    return _OtherSide(
+        other.value[key], unknown, other.masked.get(name), (*other.path, name)
+    )
 
-        return (values[step] if has else _MISSING), (
-            sub[step] if step < len(sub) else None
-        )
 
-    values = value if isinstance(value, dict) else {}
-    sub = marks if isinstance(marks, dict) else {}
+def _other_index(other: _Other, j: int | None) -> _Other:
+    if other is None or j is None:
+        return None
 
-    return values.get(step, _MISSING), sub.get(step)
+    unknowns = other.unknown if isinstance(other.unknown, list) else []
+    unknown = unknowns[j] if j < len(unknowns) else None
+
+    return _OtherSide(other.value[j], unknown, other.masked[j], (*other.path, j))
+
+
+# --- list pairing: shared with the diff ------------------------------------
+
+# List elements are paired by the first of these every element carries.
+PAIRING_KEYS = ("label", "name", "id")
+
+
+def pairing_key(before: list[Any], after: list[Any]) -> str | None:
+    """The key two masked lists' elements pair by, or None if they cannot
+    pair: every element must be a map holding it, with a value that is a
+    plain string or number, unique on each side and never masked."""
+    items = before + after
+
+    if not items or not all(isinstance(item, dict) for item in items):
+        return None
+
+    for name in PAIRING_KEYS:
+        if not all(_pairable(item.get(name)) for item in items):
+            continue
+
+        for side in (before, after):
+            values = [item[name] for item in side]
+
+            if len(set(values)) != len(values):
+                break
+
+        else:
+            return name
+
+    return None
+
+
+def _pairable(value: Any) -> bool:
+    # A masked value pairs with every other masked value, so it cannot pair.
+    if isinstance(value, Masked | bool):
+        return False
+
+    return isinstance(value, str | int | float)
+
+
+def pair_elements(
+    before: list[Any], after: list[Any]
+) -> tuple[str | None, dict[int, int]]:
+    """How the diff pairs two masked lists: the key, and each paired
+    before index's after index.
+
+    Elements pair by :func:`pairing_key`. An element whose own key changed
+    has no pair by key; one left unpaired on each side at the same index is
+    the same element, as Terraform pairs a list's elements by index. Lists
+    with no pairing key pair nothing.
+    """
+    key = pairing_key(before, after)
+
+    if key is None:
+        return None, {}
+
+    news = {item[key]: j for j, item in enumerate(after)}
+    olds = {item[key] for item in before}
+    unpaired = {j for name, j in news.items() if name not in olds}
+    pairs: dict[int, int] = {}
+
+    for i, item in enumerate(before):
+        if item[key] in news:
+            pairs[i] = news[item[key]]
+
+        elif i in unpaired:
+            pairs[i] = i
+
+    return key, pairs
 
 
 def _same_json(a: Any, b: Any) -> bool:

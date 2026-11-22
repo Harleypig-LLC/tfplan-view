@@ -770,9 +770,11 @@ def test_two_masked_keys_stay_distinct_in_after_and_after_unknown():
 
 
 def test_list_marks_shorter_than_the_list_mask_it_whole():
+    # Marks of another length that mark nothing mask nothing (#35);
+    # tests/test_masking_pairs.py covers that case.
     change = _change(
         _synthetic(
-            {"l": ["shown", "unmarked-tail"], "o": "unmarked-tail"}, {"l": [False]}
+            {"l": ["shown", "unmarked-tail"], "o": "unmarked-tail"}, {"l": [True]}
         )
     )
 
@@ -846,11 +848,12 @@ def test_the_model_holds_no_reference_into_the_plan():
         ({"format_version": "1.0", "values": {"x": "SECRET-X"}}, "not a plan"),
         (
             {"format_version": "1.2", "resource_changes": {}},
-            r"invalid plan JSON in resource_changes: list_type$",
+            r"invalid plan JSON in resource_changes: expected a list$",
         ),
         (
             {"format_version": "1.2", "resource_changes": [{"x": "SECRET-X"}]},
-            r"invalid plan JSON in resource_changes\[0\]: missing \(and 4 more\)$",
+            r"invalid plan JSON in resource_changes\[0\]: a required field is missing "
+            r"\(and 4 more\)$",
         ),
     ],
     ids=["major-2", "not-a-string", "state", "not-a-list", "entry-missing-change"],
@@ -916,7 +919,7 @@ def test_a_validation_error_never_echoes_the_plan(case):
 
 def test_a_validation_error_never_prints_pydantics_message():
     # literal and enum errors interpolate the expected or given value into
-    # msg; only the error type is ever printed.
+    # msg; only the error type, in words, is ever printed.
     data = _synthetic({}, {})
     data["resource_changes"][0]["mode"] = 7
 
@@ -924,7 +927,7 @@ def test_a_validation_error_never_prints_pydantics_message():
         build_config(Plan("servers", data))
 
     assert str(info.value) == (
-        "servers: invalid plan JSON in resource_changes[0]: string_type"
+        "servers: invalid plan JSON in resource_changes[0]: expected a string"
     )
 
 
@@ -953,7 +956,7 @@ def test_a_mistyped_sensitive_flag_is_refused_not_coerced():
     data = _synthetic({"x": "v"}, {})
     data["configuration"]["root_module"]["variables"] = {"v": {"sensitive": "false"}}
 
-    with pytest.raises(InputError, match=r"in configuration: bool_type"):
+    with pytest.raises(InputError, match=r"in configuration: expected true or false"):
         build_config(Plan("servers", data))
 
 
