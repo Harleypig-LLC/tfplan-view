@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  POETRY_VERSION: "2.5.1"
+
 jobs:
   # One job, so the required check has one stable name (`ci`) that a matrix
   # would split into one check per Python version.
@@ -19,16 +22,35 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # The oldest supported Python and the newest stable one.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            3.11
+            3.14
+
+      - name: Install Poetry
+        run: pipx install "poetry==$POETRY_VERSION"
+
+      # Fails when poetry.lock is out of step with pyproject.toml.
+      - name: Check the lock file
+        run: poetry check --lock
 
       - name: Lint (ruff)
         run: |
-          uv run --locked ruff check .
-          uv run --locked ruff format --check .
+          poetry env use python3.14
+          poetry sync
+          poetry run ruff check .
+          poetry run ruff format --check .
 
-      # The oldest supported Python and the newest stable one.
       - name: Test on Python 3.11
-        run: uv run --locked --python 3.11 pytest
+        run: |
+          poetry env use python3.11
+          poetry sync
+          poetry run pytest
 
       - name: Test on Python 3.14
-        run: uv run --locked --python 3.14 pytest
+        run: |
+          poetry env use python3.14
+          poetry sync
+          poetry run pytest
