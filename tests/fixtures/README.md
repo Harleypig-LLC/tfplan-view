@@ -94,6 +94,15 @@ path in `after_unknown`; it is never a `null` in `after`.
 - Root `terraform_data.worker` goes from `count = 3` to `2`: `[0]` and `[1]`
   no-op, `[2]` delete.
 
+**`forget_import`** — the two actions plans carry for state-only changes:
+
+- `terraform_data.forgotten` — `forget`: a `removed` block with
+  `destroy = false`.
+- `random_id.imported` — `no-op` with `importing`: imported, and its config
+  matches.
+- `random_id.imported_replaced` — `delete, create` with `importing`:
+  imported, and `keepers` forces a replace.
+
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.
 
