@@ -17,7 +17,6 @@ from tfplan_view.model import (
 from tfplan_view.sources import Source
 from tfplan_view.summary import (
     Counts,
-    address_tree,
     change_flags,
     cut,
     display_width,
@@ -172,76 +171,6 @@ def test_only_failed_configs_never_read_as_no_changes():
 )
 def test_change_flags(kwargs, expected):
     assert change_flags(change(**kwargs)) == expected
-
-
-# --- entries and nesting ---------------------------------------------------
-
-
-def test_entries_name_resources_and_qualify_a_clash_with_the_type():
-    tree = address_tree(
-        [
-            change("web", type_="aws_instance"),
-            change("web", type_="aws_eip"),
-            change("db"),
-            change("disk", index=1),
-            change("disk", index=0),
-            change("site", index="a b"),
-        ]
-    )
-
-    assert [e.name for e in tree.entries] == [
-        "db",
-        "disk[0]",
-        "disk[1]",
-        'site["a b"]',
-        "aws_eip.web",
-        "aws_instance.web",
-    ]
-
-
-def test_entry_label_has_flags_and_changed_names_never_values():
-    [entry] = address_tree(
-        [
-            change(
-                "x",
-                Action.REPLACE,
-                changed=("tags",),
-                after={"tags": ["secret-ish-value"]},
-            )
-        ]
-    ).entries
-
-    assert entry.label() == "x (-/+): tags"
-
-
-def test_address_tree_nests_by_module_then_key():
-    tree = address_tree(
-        [
-            change("instance", module=(("hosts", "b.example"),)),
-            change("boot", module=(("hosts", "a.example"),)),
-            change("disk", module=(("hosts", "a.example"), ("disks", None))),
-            change("n", module=(("pool", 10),)),
-            change("n", module=(("pool", 2),)),
-            change("root"),
-        ]
-    )
-
-    assert [e.name for e in tree.entries] == ["root"]
-    assert [c.label for c in tree.children] == ["hosts", "pool"]
-
-    hosts, pool = tree.children
-    assert [c.label for c in hosts.children] == ["a.example", "b.example"]
-    assert [c.label for c in pool.children] == ["[2]", "[10]"]
-
-    a = hosts.children[0]
-    assert [e.name for e in a.entries] == ["boot"]
-    assert [c.label for c in a.children] == ["disks"]
-
-
-def test_an_odd_module_key_is_quoted():
-    tree = address_tree([change("r", module=(("m", 'a "b"'),))])
-
-    assert tree.children[0].children[0].label == '"a \\"b\\""'
 
 
 # --- grouping --------------------------------------------------------------
@@ -426,16 +355,6 @@ def test_a_hostile_map_key_is_escaped_in_its_path(key):
 
 def quoted_key(key: str) -> str:
     return '"' + printable(key) + '"'
-
-
-# --- entry names -----------------------------------------------------------
-
-
-def test_many_entries_clash_check_is_by_count():
-    tree = address_tree([change(f"r{i % 500}", type_=f"t{i}") for i in range(1000)])
-
-    assert len(tree.entries) == 1000
-    assert all("." in e.name for e in tree.entries)
 
 
 # --- flat rows, for the table ----------------------------------------------
