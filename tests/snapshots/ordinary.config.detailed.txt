@@ -14,8 +14,8 @@ ordinary  +3 outputs=2
 │       └── url = <masked new data>
 └── outputs
     ├── hosts  (create)
-    │   ├── "a.example" = a.example
-    │   └── "b.example" = b.example
+    │   ├── a.example = a.example
+    │   └── b.example = b.example
     └── modules  (create)
         └── -
             ├── a.example

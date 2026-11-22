@@ -335,9 +335,13 @@ m  +5 ~1 -1
 │       │           └── size = 10
 ```
 
-- A map is a node per key, a scalar `key = value`. A list never shows an
-  index: an element that is a plain value shows the value, and one that is
-  an object or a list is a `-` node.
+- A map is a node per key, a scalar `key = value`. A map key is bare, as
+  `a.example = a.example`, by the same rule as a `for_each` key: it keeps
+  its quotes only where it is exactly `-`, starts `<masked`, is
+  `(known after apply)`, has leading or trailing whitespace, or is empty,
+  and a masked map key is its marker. A list never shows an index: an
+  element that is a plain value shows the value, and one that is an object
+  or a list is a `-` node.
 - Left out, at any depth: `null`, `""`, `[]`, `{}`, and a container that
   is empty once they are gone. On a create, a value unknown until apply is
   left out too.
@@ -390,7 +394,8 @@ m  +5 ~1 -1
   that is exactly `-`, one starting `<masked`, one that is
   `(known after apply)`, and one with leading or trailing whitespace. So
   a plan that holds the text `<masked new data>` shows
-  `"<masked new data>"`, and a key follows the same rule.
+  `"<masked new data>"`. Keys follow the same rule, and an empty key is
+  quoted too.
 - A value masked on both sides that changed is
   `password = <masked old data> → <masked new data>`; one whose two real
   values are equal is unchanged and left out, as any unchanged value is.

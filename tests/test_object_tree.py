@@ -253,6 +253,47 @@ def test_a_difference_quotes_only_the_side_that_needs_it():
     assert lines[1] == '    └── v = "-" → x'
 
 
+# --- map keys inside values follow the same rule ---------------------------
+
+
+def _map_key_line(key):
+    return tree(change(after={"m": {key: 1}}), detailed=True)[2]
+
+
+@pytest.mark.parametrize("key", ["a.example", "a b", 'say "hi"', "-x", "300"])
+def test_a_map_key_is_bare(key):
+    # Red if a map key that is not an identifier is quoted, as before.
+    assert _map_key_line(key) == f"        └── {key} = 1"
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["-", "<masked new data>", "<masked", "(known after apply)", " lead", "trail ", ""],
+)
+def test_a_map_key_that_would_read_as_something_else_keeps_its_quotes(key):
+    # Red if any one exception is dropped, the empty key included: bare,
+    # it would leave the line starting ` = `.
+    assert _map_key_line(key) == f'        └── "{key}" = 1'
+
+
+def test_a_masked_map_key_is_its_marker():
+    # Red if a masked map key is quoted as plan text would be.
+    key = Masked("<masked new data>#1")
+
+    assert _map_key_line(key) == "        └── <masked new data>#1 = 1"
+
+
+def test_a_bare_map_key_holding_an_equals_sign_still_splits_the_diff():
+    # Red if a difference finds its value by splitting at the first ` = `:
+    # a bare key `a = b` would leave `b = 1` as the old value.
+    lines = tree(
+        change(action=Action.UPDATE, before={"a = b": 1}, after={"a = b": 2}),
+        detailed=True,
+    )
+
+    assert lines[1] == "    └── a = b = 1 → 2"
+
+
 def test_a_root_resource_keeps_type_and_name():
     # Red if a root resource loses its type.name.
     assert tree(change(type_="x_user", name="admin")) == ["└── x_user.admin  (create)"]
