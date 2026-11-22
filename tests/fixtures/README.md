@@ -203,8 +203,19 @@ else: no credentials, no cloud provider. Each tool runs in a docker image
 pinned by tag and digest in `generate`, as the invoking user, with only the
 scratch directory mounted. Each stage1 is applied into a local state in
 that scratch directory, never in the repository; the scratch directory is
-removed at the end unless `--keep` is given. A full run also deletes
+created under `$TMPDIR` (else `/tmp`) unless `--workdir` names another,
+and removed at the end unless `--keep` is given. A full run also deletes
 fixtures for cases that no longer exist.
+
+The two plan directories hold the same case names, so they are viewed one
+at a time. `tfplan-view tests/fixtures/plans tests/fixtures/plans-tofu` is
+refused with exit 2 (`config name 'empty_unknown' given more than once`);
+to compare one case across the tools, name each source:
+
+```sh
+tfplan-view tf=tests/fixtures/plans/modules.json \
+  tofu=tests/fixtures/plans-tofu/modules.json
+```
 
 To add a case, add `configs/<case>/stage1/` (and `stage2/` if the plan
 should change something) and run `generate`.
