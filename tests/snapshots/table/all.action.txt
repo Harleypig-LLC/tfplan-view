@@ -56,6 +56,22 @@
 │ ordinary      │ create  │                │ output.modules  │                 │
 │ sensitive     │ create  │ terraform_data │ terraform_data. │                 │
 │               │         │                │ created         │                 │
+│ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ accounts        │                 │
+│ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ configs         │                 │
+│ whole_marks   │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["a.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ this            │                 │
+│ whole_marks   │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ hosts["b.exampl │                 │
+│               │         │                │ e"].            │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ this            │                 │
+│ whole_marks   │ create  │                │ output.         │                 │
+│               │         │                │ server_configs  │                 │
 │ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
 │               │         │                │ becomes_unknown │                 │
 │ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
@@ -115,5 +131,5 @@
 └───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
 
 Summary: 1 failed (broken);
-         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
+         7 with changes (+17 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

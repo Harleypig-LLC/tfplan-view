@@ -16,12 +16,14 @@ Masking ``after`` runs two rules, and each one alone leaks on real plans:
   replaced by :data:`MASK`, and so is a list whose marks are a different
   length, or a value whose marks have a different shape and mark anything.
   So is every value of an output whose change or declaration is sensitive.
-* **By value.** Values found under a mark (``before_sensitive`` included),
-  and the values and defaults of variables declared sensitive, are
-  collected. Any string leaf, map key or instance key equal to a
-  collected string is masked, and so is one containing a collected string
-  that :func:`substring_eligible` accepts; any number equal in value to a collected
-  number is masked, whether it is written as a number or a string.
+* **By value.** Scalars found under a mark of their own
+  (``before_sensitive`` included), and the scalar values and defaults of
+  variables declared sensitive, are collected; a mark of ``true`` on a
+  whole container masks it but collects nothing in it. Any string leaf,
+  map key or instance key equal to a collected string is masked, and so
+  is one containing a collected string that :func:`substring_eligible`
+  accepts; any number equal in value to a collected number is masked,
+  whether it is written as a number or a string.
   Booleans and numbers of fewer than :data:`MIN_NUMBER_DIGITS` digits are
   never collected: the first rule still masks them where they are marked.
   Plans copy sensitive values into attributes nothing marks (a provider's
@@ -1131,7 +1133,19 @@ def _masks_whole(value: Any, marks: Any) -> bool:
 def _marked_leaves(
     value: Any, marks: Any, path: tuple[str | int, ...] = ()
 ) -> Iterator[tuple[Any, tuple[str | int, ...]]]:
-    """Every leaf of ``value`` the by-mark rule masks, with the mark's path."""
+    """Every leaf of ``value`` the by-value rule collects, with the mark's path.
+
+    A mark of ``true`` on a container (object, map, list or set) masks it
+    whole but collects none of it: Terraform carries a sensitive value's
+    mark through expressions, so the by-value rule is a backstop for a
+    scalar a provider copies unmarked, and collecting an aggregate would
+    make every ordinary name, size and key in it a secret. Marks that
+    disagree with the value's shape still collect what they mask, since
+    which part they meant is unknown.
+    """
+    if marks is True and isinstance(value, dict | list):
+        return
+
     if _masks_whole(value, marks):
         for leaf in _leaves(value):
             yield leaf, path

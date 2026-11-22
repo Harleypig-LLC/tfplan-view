@@ -93,8 +93,7 @@
           "expressions": {
             "input": {
               "references": [
-                "var.settings.token",
-                "var.settings"
+                "var.token"
               ]
             }
           },
@@ -113,9 +112,12 @@
             "domain": "example",
             "kind": "terraform_data",
             "name": "data",
-            "output": "hosts",
-            "token": "SENSITIVE-CANARY-9"
+            "output": "hosts"
           },
+          "sensitive": true
+        },
+        "token": {
+          "default": "SENSITIVE-CANARY-9",
           "sensitive": true
         }
       }
@@ -206,8 +208,7 @@
                     "domain": "example",
                     "kind": "terraform_data",
                     "name": "data",
-                    "output": "hosts",
-                    "token": "SENSITIVE-CANARY-9"
+                    "output": "hosts"
                   }
                 },
                 "store": null,
@@ -241,8 +242,7 @@
                     "domain": "example",
                     "kind": "terraform_data",
                     "name": "data",
-                    "output": "hosts",
-                    "token": "SENSITIVE-CANARY-9"
+                    "output": "hosts"
                   }
                 },
                 "store": null,
@@ -357,8 +357,7 @@
               "domain": "example",
               "kind": "terraform_data",
               "name": "data",
-              "output": "hosts",
-              "token": "SENSITIVE-CANARY-9"
+              "output": "hosts"
             }
           },
           "store": null,
@@ -401,8 +400,7 @@
               "domain": "example",
               "kind": "terraform_data",
               "name": "data",
-              "output": "hosts",
-              "token": "SENSITIVE-CANARY-9"
+              "output": "hosts"
             }
           },
           "store": null,
@@ -441,9 +439,11 @@
         "domain": "example",
         "kind": "terraform_data",
         "name": "data",
-        "output": "hosts",
-        "token": "SENSITIVE-CANARY-9"
+        "output": "hosts"
       }
+    },
+    "token": {
+      "value": "SENSITIVE-CANARY-9"
     }
   }
 }

@@ -1,0 +1,30 @@
+┌─────────────┬────────┬────────────────┬─────────────────────────────┬────────┐
+│ CONFIG      │ ACTION │ TYPE           │ ADDRESS                     │ DETAIL │
+├─────────────┼────────┼────────────────┼─────────────────────────────┼────────┤
+│ whole_marks │ create │ terraform_data │ terraform_data.accounts     │        │
+│   input.authorized_users[0] = "admin"                                        │
+│   input.authorized_users[1] = "deploy"                                       │
+│   input.login = (sensitive)                                                  │
+│   input.sizes[0] = "g6-standard-2"                                           │
+│   input.sizes[1] = "g6-nanode-1"                                             │
+├─────────────┬────────┬────────────────┬─────────────────────────────┬────────┤
+│ whole_marks │ create │ terraform_data │ terraform_data.configs      │        │
+│   input = (sensitive)                                                        │
+├─────────────┬────────┬────────────────┬─────────────────────────────┬────────┤
+│ whole_marks │ create │ terraform_data │ module.hosts["a.example"].  │        │
+│             │        │                │ terraform_data.this         │        │
+│   input.label = "a.example"                                                  │
+│   input.password = (sensitive)                                               │
+│   input.user = "admin"                                                       │
+├─────────────┬────────┬────────────────┬─────────────────────────────┬────────┤
+│ whole_marks │ create │ terraform_data │ module.hosts["b.example"].  │        │
+│             │        │                │ terraform_data.this         │        │
+│   input.label = "b.example"                                                  │
+│   input.password = (sensitive)                                               │
+│   input.user = "admin"                                                       │
+├─────────────┬────────┬────────────────┬─────────────────────────────┬────────┤
+│ whole_marks │ create │                │ output.server_configs       │        │
+│   (sensitive)                                                                │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+Summary: 0 failed; 1 with changes (+4 outputs=1); 0 clean

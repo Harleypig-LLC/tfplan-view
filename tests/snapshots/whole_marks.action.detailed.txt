@@ -1,0 +1,25 @@
+create  +4 outputs=1
+└── whole_marks  +4 outputs=1
+    ├── accounts
+    │   ├── input.authorized_users[0] = "admin"
+    │   ├── input.authorized_users[1] = "deploy"
+    │   ├── input.login = (sensitive)
+    │   ├── input.sizes[0] = "g6-standard-2"
+    │   └── input.sizes[1] = "g6-nanode-1"
+    ├── configs
+    │   └── input = (sensitive)
+    ├── output.server_configs
+    │   └── (sensitive)
+    └── hosts
+        ├── a.example
+        │   └── this
+        │       ├── input.label = "a.example"
+        │       ├── input.password = (sensitive)
+        │       └── input.user = "admin"
+        └── b.example
+            └── this
+                ├── input.label = "b.example"
+                ├── input.password = (sensitive)
+                └── input.user = "admin"
+
+Summary: 0 failed; 1 with changes (+4 outputs=1); 0 clean

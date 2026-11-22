@@ -1,4 +1,4 @@
-create  +13 outputs=4
+create  +17 outputs=5
 ├── empty_unknown  +3 outputs=2
 │   ├── created
 │   │   └── input.known = "visible"
@@ -50,9 +50,31 @@ create  +13 outputs=4
 │           └── data
 │               ├── input.host = "b.example"
 │               └── input.settings = (sensitive)
-└── sensitive  +1
-    └── created
-        └── input.nested.deeper[0] = (sensitive)
+├── sensitive  +1
+│   └── created
+│       └── input.nested.deeper[0] = (sensitive)
+└── whole_marks  +4 outputs=1
+    ├── accounts
+    │   ├── input.authorized_users[0] = "admin"
+    │   ├── input.authorized_users[1] = "deploy"
+    │   ├── input.login = (sensitive)
+    │   ├── input.sizes[0] = "g6-standard-2"
+    │   └── input.sizes[1] = "g6-nanode-1"
+    ├── configs
+    │   └── input = (sensitive)
+    ├── output.server_configs
+    │   └── (sensitive)
+    └── hosts
+        ├── a.example
+        │   └── this
+        │       ├── input.label = "a.example"
+        │       ├── input.password = (sensitive)
+        │       └── input.user = "admin"
+        └── b.example
+            └── this
+                ├── input.label = "b.example"
+                ├── input.password = (sensitive)
+                └── input.user = "admin"
 update  ~7 outputs=1
 ├── empty_unknown  ~2
 │   ├── becomes_unknown: input, output
@@ -133,5 +155,5 @@ forget  forget=1
     └── forgotten
 
 Summary: 1 failed (broken);
-         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
+         7 with changes (+17 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)
