@@ -11,7 +11,7 @@ import sys
 from collections.abc import Sequence
 
 from tfplan_view import __version__
-from tfplan_view.model import ConfigPlan, load_config
+from tfplan_view.model import ConfigPlan, load_configs
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
@@ -185,7 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_INPUT
 
     try:
-        configs = [load_config(source) for source in sources]
+        configs = load_configs(sources)
     except InputError as exc:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_INPUT

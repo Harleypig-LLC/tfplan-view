@@ -610,7 +610,10 @@ def _steps(path: Sequence[str | int]) -> str:
 
 
 def _origin_text(origin: Origin) -> str:
-    return f"{printable(origin.item)} {origin.side}{_steps(origin.path)}"
+    # Another config's origin is named as the line names its own config.
+    config = "" if origin.config is None else f"{printable(origin.config)}: "
+
+    return f"{config}{printable(origin.item)} {origin.side}{_steps(origin.path)}"
 
 
 def masking_line(config: str, note: MaskNote) -> str:

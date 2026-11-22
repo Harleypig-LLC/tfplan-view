@@ -1,0 +1,375 @@
+"""Masking across the two sides of a change and across configs (#35, #27).
+
+Each test names the break that turns it red.
+"""
+
+import json
+
+import pytest
+
+from tfplan_view import model
+from tfplan_view.model import (
+    MASK_NEW,
+    MASK_OLD,
+    ConfigPlan,
+    build_config,
+    build_configs,
+)
+from tfplan_view.render_tree import render_tree
+from tfplan_view.sources import InputError, Plan
+from tfplan_view.summary import masking_lines
+
+SECRET = "SENSITIVE-CANARY-key-0001"
+OTHER = "SENSITIVE-CANARY-key-0002"
+
+
+def _update(before, after, before_marks, after_marks, variables=()) -> dict:
+    """One update of x_thing.a, with each named variable declared sensitive."""
+    return {
+        "format_version": "1.2",
+        "variables": {v: {"value": v_value} for v, v_value in variables},
+        "configuration": {
+            "root_module": {"variables": {v: {"sensitive": True} for v, _ in variables}}
+        },
+        "resource_changes": [
+            {
+                "address": "x_thing.a",
+                "mode": "managed",
+                "type": "x_thing",
+                "name": "a",
+                "change": {
+                    "actions": ["update"],
+                    "before": before,
+                    "after": after,
+                    "before_sensitive": before_marks,
+                    "after_sensitive": after_marks,
+                    "after_unknown": {},
+                },
+            }
+        ],
+    }
+
+
+def _one(data: dict):
+    [change] = build_config(Plan("c", data)).changes
+    return change
+
+
+def _tree(*configs: ConfigPlan) -> str:
+    return render_tree(
+        list(configs), group="config", detailed=True, color=False, width=None
+    )
+
+
+def _secret_vars(*values):
+    return [(f"v{i}", value) for i, value in enumerate(values)]
+
+
+# --- 1. a masked key on both sides is one key ------------------------------
+
+
+def test_an_unchanged_masked_key_pairs_with_itself():
+    # Red if each side numbers its masked keys alone: the key reads as one
+    # removed and another added.
+    data = _update(
+        {"tags": {SECRET: "same", "k": "old"}},
+        {"tags": {SECRET: "same", "k": "new"}},
+        {},
+        {},
+        _secret_vars(SECRET),
+    )
+    change = _one(data)
+
+    assert change.before["tags"] == {f"{MASK_NEW}#1": "same", "k": "old"}
+    assert change.after["tags"] == {f"{MASK_NEW}#1": "same", "k": "new"}
+
+    text = _tree(build_config(Plan("c", data)))
+    assert "(removed)" not in text
+    assert "(added)" not in text
+    assert "k = old → new" in text
+    assert SECRET not in text
+
+
+def test_a_changed_value_under_a_shared_masked_key_is_one_line():
+    # Red if the shared key is not paired: the value shows removed + added.
+    data = _update(
+        {"tags": {SECRET: "one"}},
+        {"tags": {SECRET: "two"}},
+        {},
+        {},
+        _secret_vars(SECRET),
+    )
+    text = _tree(build_config(Plan("c", data)))
+
+    assert f"{MASK_NEW}#1 = one → two" in text
+    assert "(removed)" not in text
+
+
+def test_different_masked_keys_on_each_side_never_pair():
+    # Red if masked keys pair by their number or their marker rather than
+    # their real values: a rename of a secret key would read as unchanged.
+    data = _update(
+        {"tags": {SECRET: "v"}},
+        {"tags": {OTHER: "v"}},
+        {},
+        {},
+        _secret_vars(SECRET, OTHER),
+    )
+    change = _one(data)
+
+    assert change.before["tags"] == {f"{MASK_OLD}#1": "v"}
+    assert change.after["tags"] == {f"{MASK_NEW}#1": "v"}
+
+    text = _tree(build_config(Plan("c", data)))
+    assert f"{MASK_OLD}#1 = v  (removed)" in text
+    assert f"{MASK_NEW}#1 = v  (added)" in text
+
+
+def test_a_prior_only_masked_key_is_numbered_among_the_prior_only_ones():
+    # Red if a prior-only key takes a number the shared keys already use.
+    data = _update(
+        {"tags": {SECRET: "a", OTHER: "b"}},
+        {"tags": {SECRET: "a"}},
+        {},
+        {},
+        _secret_vars(SECRET, OTHER),
+    )
+    change = _one(data)
+
+    assert change.before["tags"] == {f"{MASK_NEW}#1": "a", f"{MASK_OLD}#1": "b"}
+
+
+# --- 2. the unchanged check pairs list elements as the diff does -----------
+
+
+def _users(*users):
+    return {"users": [{"name": n, "password": p} for n, p in users]}
+
+
+def _user_marks(count):
+    return {"users": [{"password": True} for _ in range(count)]}
+
+
+def test_an_equal_secret_in_a_moved_element_is_left_out():
+    # Red if the unchanged check compares by index: `b` moved from 0 to 1,
+    # and its equal password would read old → new.
+    data = _update(
+        _users(("b", "pw-b-000001")),
+        _users(("a", "pw-a-000001"), ("b", "pw-b-000001")),
+        _user_marks(1),
+        _user_marks(2),
+    )
+    text = _tree(build_config(Plan("c", data)))
+
+    assert "password = <masked old data> → <masked new data>" not in text
+    assert "(added)" in text
+
+
+def test_a_changed_secret_in_a_moved_element_still_shows():
+    # Red if a moved element's secret is always taken as equal.
+    data = _update(
+        _users(("b", "pw-b-000001")),
+        _users(("a", "pw-a-000001"), ("b", "pw-b-000002")),
+        _user_marks(1),
+        _user_marks(2),
+    )
+    text = _tree(build_config(Plan("c", data)))
+
+    assert "password = <masked old data> → <masked new data>" in text
+
+
+def test_a_shared_masked_key_in_a_moved_element_pairs():
+    # Red if a moved element's keys are named against the after element at
+    # its old index.
+    before = {"l": [{"name": "b", "m": {SECRET: "x"}}]}
+    after = {"l": [{"name": "a", "m": {}}, {"name": "b", "m": {SECRET: "x"}}]}
+    data = _update(before, after, {}, {}, _secret_vars(SECRET))
+
+    text = _tree(build_config(Plan("c", data)))
+
+    assert f"{MASK_OLD}#1" not in text
+    assert "(removed)" not in text
+
+
+def test_the_unchanged_paths_use_the_diffs_index():
+    # The tree reads `unchanged` at the after side's index.
+    data = _update(
+        _users(("b", "pw-b-000001")),
+        _users(("a", "pw-a-000001"), ("b", "pw-b-000001")),
+        _user_marks(1),
+        _user_marks(2),
+    )
+
+    assert _one(data).unchanged == (("users", 1, "password"),)
+
+
+def test_an_unpaired_list_records_nothing_unchanged():
+    # Lists the diff cannot pair are compared whole; nothing below them is
+    # paired, so nothing below them may be claimed unchanged.
+    data = _update(
+        {"l": ["pw-same-0001"]},
+        {"l": ["pw-same-0001"]},
+        {"l": [True]},
+        {"l": [True]},
+    )
+
+    assert _one(data).unchanged == ()
+
+
+# --- 3. all-false marks of another length mask nothing ---------------------
+
+
+def test_all_false_marks_of_another_length_mask_nothing():
+    # Red if a length mismatch masks the list whatever its marks say.
+    data = _update(None, {"l": ["shown", "tail"]}, False, {"l": [False]})
+    data["resource_changes"][0]["change"]["actions"] = ["create"]
+
+    assert _one(data).after == {"l": ["shown", "tail"]}
+
+
+def test_a_mismatch_with_a_true_mark_still_masks_and_collects():
+    data = _update(
+        None,
+        {"l": ["shown", "tail-value-01"], "o": "tail-value-01"},
+        False,
+        {"l": [False, False, True]},
+    )
+    data["resource_changes"][0]["change"]["actions"] = ["create"]
+
+    assert _one(data).after == {"l": MASK_NEW, "o": MASK_NEW}
+
+
+# --- 5. secrets are collected across every config of a run -----------------
+
+
+def _created(attrs, marks) -> dict:
+    data = _update(None, attrs, False, marks)
+    data["resource_changes"][0]["change"]["actions"] = ["create"]
+    return data
+
+
+def test_a_secret_is_masked_in_every_config_of_a_run():
+    # Red if masking is per config: b holds a's secret unmarked.
+    a = _created({"pw": SECRET}, {"pw": True})
+    b = _created({"copy": SECRET, "url": f"https://u:{SECRET}@h/"}, {})
+
+    configs = build_configs([Plan("a", a), Plan("b", b)])
+
+    assert configs[1].changes[0].after == {"copy": MASK_NEW, "url": MASK_NEW}
+    assert all(SECRET not in c.model_dump_json() for c in configs)
+
+
+def test_a_cross_config_note_names_the_config_it_came_from():
+    a = _created({"pw": SECRET}, {"pw": True})
+    b = _created({"copy": SECRET}, {})
+    configs = build_configs([Plan("a", a), Plan("b", b)])
+
+    [note] = configs[1].masking
+    assert note.source is not None
+    assert note.source.config == "a"
+    assert note.source.item == "x_thing.a"
+
+    lines = masking_lines(configs)
+    assert "  b: x_thing.a value copy: exact, collected from a: x_thing.a after.pw" in (
+        lines
+    )
+
+
+def test_a_same_config_note_names_no_config():
+    [config] = build_configs(
+        [Plan("a", _created({"pw": SECRET, "c": SECRET}, {"pw": True}))]
+    )
+
+    assert all(n.source is None or n.source.config is None for n in config.masking)
+
+
+def test_a_failed_configs_plan_contributes_no_secrets_it_does_not_have():
+    configs = build_configs([Plan("f", None), Plan("b", _created({"x": "y"}, {}))])
+
+    assert configs[0].failed
+    assert configs[1].changes[0].after == {"x": "y"}
+
+
+def test_an_errored_plans_secrets_are_still_collected():
+    # Red if an errored config's values are skipped: its secret, copied
+    # into another config, would show there.
+    errored = _created({"pw": SECRET}, {"pw": True})
+    errored["errored"] = True
+    b = _created({"copy": SECRET}, {})
+
+    configs = build_configs([Plan("e", errored), Plan("b", b)])
+
+    assert configs[0].failed
+    assert configs[1].changes[0].after == {"copy": MASK_NEW}
+
+
+def test_an_empty_secret_masks_nothing_in_another_config():
+    a = _created({"pw": ""}, {"pw": True})
+    b = _created({"copy": ""}, {})
+
+    configs = build_configs([Plan("a", a), Plan("b", b)])
+
+    assert configs[1].changes[0].after == {"copy": ""}
+    assert configs[1].masking == ()
+
+
+# --- 6. input errors in words, never values --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bad", "words"),
+    [
+        ({"address": 7}, "expected a string"),
+        ({"change": {"actions": "update"}}, "expected a list"),
+        ({"mode": None}, "expected a string"),
+    ],
+)
+def test_an_input_error_says_what_was_expected_in_words(bad, words):
+    data = _created({"x": "y"}, {})
+    entry = data["resource_changes"][0]
+    for key, value in bad.items():
+        entry[key] = value
+
+    with pytest.raises(InputError) as caught:
+        build_config(Plan("c", data))
+
+    message = str(caught.value)
+    assert message.startswith("c: invalid plan JSON in resource_changes[0]: ")
+    assert words in message
+
+
+def test_a_missing_field_says_so():
+    data = _created({"x": "y"}, {})
+    del data["resource_changes"][0]["type"]
+
+    with pytest.raises(InputError, match=r"a required field is missing"):
+        build_config(Plan("c", data))
+
+
+def test_an_input_error_holds_no_value_from_the_plan():
+    data = _created({"x": "y"}, {})
+    data["resource_changes"][0]["name"] = ["SENSITIVE-CANARY-in-error"]
+
+    with pytest.raises(InputError) as caught:
+        build_config(Plan("c", data))
+
+    assert "SENSITIVE-CANARY" not in str(caught.value)
+
+
+def test_an_unknown_error_type_falls_back_to_its_name():
+    assert model._error_words("some_new_type") == "some_new_type"
+
+
+def test_a_secret_never_reaches_the_rendered_tree():
+    data = _update(
+        {"tags": {SECRET: "x"}, "pw": SECRET},
+        {"tags": {SECRET: "y"}, "pw": SECRET},
+        {"pw": True},
+        {"pw": True},
+    )
+    text = _tree(build_config(Plan("c", data)))
+
+    assert SECRET not in text
+    assert SECRET not in json.dumps(
+        build_config(Plan("c", data)).model_dump(), default=str
+    )

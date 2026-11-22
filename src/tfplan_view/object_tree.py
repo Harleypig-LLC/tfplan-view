@@ -28,7 +28,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from tfplan_view.model import Action, Change, Masked, OutputChange
+from tfplan_view.model import (
+    Action,
+    Change,
+    Masked,
+    OutputChange,
+    pair_elements,
+)
 from tfplan_view.summary import ACTION_ORDER, printable, quoted
 
 UNKNOWN = "(known after apply)"
@@ -37,9 +43,6 @@ ASCII_ARROW = " -> "
 TIMES = "\u00d7"  # U+00D7 MULTIPLICATION SIGN
 ELEMENT = "-"
 OUTPUTS = "outputs"
-
-# List elements are paired by the first of these every element carries.
-PAIRING_KEYS = ("label", "name", "id")
 
 _Kind = Literal["name", "key", "index", "outputs"]
 # Outputs come after every resource, as they do in a plan.
@@ -461,10 +464,8 @@ class _Diff:
     ) -> None:
         self.forced = set(forced)
         self.arrow = arrow
+        # In the diff's coordinates: after's index for a paired element.
         self.unchanged = set(unchanged)
-        # False below a pair of list elements at different indexes, where a
-        # path names a different element on each side.
-        self.aligned = True
 
     def _tag(self, path: tuple[str | int, ...], *note: str) -> tuple[str, ...]:
         if path in self.forced:
@@ -482,8 +483,7 @@ class _Diff:
     ) -> list[Node]:
         # Masked on both sides over equal real values: unchanged.
         if (
-            self.aligned
-            and path in self.unchanged
+            path in self.unchanged
             and isinstance(before, Masked)
             and isinstance(after, Masked)
         ):
@@ -532,7 +532,7 @@ class _Diff:
         label, relabelled = None, False
 
         if key is None:
-            masked_equal = self.aligned and (*path, LABEL) in self.unchanged
+            masked_equal = (*path, LABEL) in self.unchanged
             named = _changed_label(before, after, self.arrow, masked_equal)
 
             if named is not None:
@@ -568,7 +568,7 @@ class _Diff:
         def u(i: int) -> Any:
             return unknowns[i] if i < len(unknowns) else None
 
-        pairing = _pairing_key(before, after)
+        pairing, pairs = pair_elements(before, after)
         children: list[Node] = []
 
         if pairing is None:
@@ -581,38 +581,28 @@ class _Diff:
                     children += self._whole(item, u(i), "added", (*path, i))
 
         else:
-            olds = {item[pairing]: item for item in before}
-            news = {item[pairing]: (i, item) for i, item in enumerate(after)}
+            for i, item in enumerate(before):
+                j = pairs.get(i)
 
-            # An element whose own key changed has no pair by key; one left
-            # unpaired on each side at the same index is the same element,
-            # as Terraform pairs a list's elements by index.
-            unpaired = {j: new for name, (j, new) in news.items() if name not in olds}
-            moved: set[int] = set()
-
-            for i, (name, item) in enumerate(olds.items()):
-                if name not in news and i in unpaired:
-                    moved.add(i)
-                    children += self._map(None, item, unpaired[i], u(i), (*path, i))
-                    continue
-
-                if name not in news:
+                if j is None:
                     children += self._whole(item, None, "removed", (*path, i))
                     continue
 
-                j, new = news[name]
-                aligned, self.aligned = self.aligned, self.aligned and i == j
+                new = after[j]
                 changed = self._map(None, item, new, u(j), (*path, j))
-                self.aligned = aligned
+                name = item[pairing]
 
-                if changed and pairing != LABEL:
+                # Paired by index, its key changed: the map's own line says so.
+                if changed and pairing != LABEL and name == new[pairing]:
                     first = _line(key_text(pairing), value_text(name), ("changed",))
                     changed[0].children.insert(0, first)
 
                 children += changed
 
-            for name, (j, new) in news.items():
-                if name not in olds and j not in moved:
+            paired = set(pairs.values())
+
+            for j, new in enumerate(after):
+                if j not in paired:
                     children += self._whole(new, u(j), "added", (*path, j))
 
         if not children:
@@ -676,36 +666,6 @@ class _Diff:
         new.note = self._tag(path, "added")
 
         return [old, new]
-
-
-def _pairing_key(before: list[Any], after: list[Any]) -> str | None:
-    items = before + after
-
-    if not items or not all(isinstance(item, dict) for item in items):
-        return None
-
-    for name in PAIRING_KEYS:
-        if not all(_pairable(item.get(name)) for item in items):
-            continue
-
-        for side in (before, after):
-            values = [item[name] for item in side]
-
-            if len(set(values)) != len(values):
-                break
-
-        else:
-            return name
-
-    return None
-
-
-def _pairable(value: Any) -> bool:
-    # A masked value pairs with every other masked value, so it cannot pair.
-    if isinstance(value, Masked | bool):
-        return False
-
-    return isinstance(value, str | int | float)
 
 
 def difference_nodes(
