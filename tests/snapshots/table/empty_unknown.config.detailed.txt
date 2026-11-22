@@ -6,7 +6,6 @@
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./empty.txt"                                                   │
-│   sensitive_content = <masked>                                               │
 ├───────────────┬────────┬────────────────┬────────────────────┬───────────────┤
 │ empty_unknown │ create │ random_id      │ random_id.pending  │               │
 │   byte_length = 4                                                            │

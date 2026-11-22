@@ -343,8 +343,12 @@ m  +5 ~1 -1
 - A masked value is `<masked>`, bare, whatever its shape: a whole masked
   object is one `<masked>`. Every string from the plan is quoted, so a
   plan that holds the text `<masked>` shows `"<masked>"`. A masked value
-  that changed is `<masked>  (changed)`, and an attribute whose change is
-  only to masked values inside it says `(a masked value changed)`.
+  that changed is `<masked>  (changed)`, one that became empty is
+  `<masked>  (removed)` and one that was empty `<masked>  (added)`; an
+  attribute whose change is only to masked values inside it says `(a
+  masked value changed)`.
+- A value that is empty is left out even when it is marked sensitive: it
+  has nothing to hide, so it is never shown as `<masked>`.
 
 Control, format and surrogate characters in any plan text are escaped
 (`\n`, `\x9b`, `\u202e`, `\U000e0041`), and a backslash is doubled, so
@@ -415,7 +419,10 @@ plans:
   marks are a different length from it; a value whose marks have a
   different shape and mark anything; and the whole value of an output that
   is marked or declared `sensitive`. Where a value is masked, what the plan
-  says is unknown under it is reduced to one true or false.
+  says is unknown under it is reduced to one true or false. A marked value
+  that is empty (`null`, `""`, `[]`, `{}`, or a container holding only
+  those) is not masked and gets no `--explain-masking` entry: it is kept
+  empty, its keys dropped, and left out like any empty value.
 - **By value.** Every value found under a mark (a prior value under the
   marks of both sides), and
   every value and default of a variable declared `sensitive`, is

@@ -2,8 +2,7 @@ empty_unknown  +3 ~2 outputs=2
 ├── local_file.empty_content  (create)
 │   ├── directory_permission = "0777"
 │   ├── file_permission = "0777"
-│   ├── filename = "./empty.txt"
-│   └── sensitive_content = <masked>
+│   └── filename = "./empty.txt"
 ├── random_id.pending  (create)
 │   └── byte_length = 4
 ├── terraform_data.becomes_unknown  (update)

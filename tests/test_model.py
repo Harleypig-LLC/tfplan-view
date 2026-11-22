@@ -730,11 +730,25 @@ def test_a_secret_spelling_a_bool_does_not_mask_bools():
 
 
 def test_null_and_empty_secrets_mask_nothing_else():
+    # A marked empty value has nothing to hide, so it stays empty rather
+    # than the mask, and no other value is masked by it. Red if the blank
+    # check in _Secrets._view is dropped: a and b would be MASK.
     after = _after(
         _synthetic({"a": "", "b": None, "c": "", "d": None}, {"a": True, "b": True})
     )
 
-    assert after == {"a": MASK, "b": MASK, "c": "", "d": None}
+    assert after == {"a": "", "b": None, "c": "", "d": None}
+
+
+def test_a_marked_container_of_empties_keeps_none_of_its_keys():
+    # Red if a blank container is returned as it is: its key would reach
+    # the model, unmasked.
+    data = _synthetic({"m": {"secret-key-name-9": None, "k": [""]}}, {"m": True})
+    config = build_config(Plan("x", data))
+
+    assert config.changes[0].after == {"m": {}}
+    assert "secret-key-name-9" not in serialised(config)
+    assert config.masking == ()
 
 
 def test_by_value_masks_map_keys():

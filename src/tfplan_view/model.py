@@ -18,6 +18,10 @@ Masking runs two rules, and each one alone leaks on real plans:
   replaced by :data:`MASK`, and so is a list whose marks are a different
   length, or a value whose marks have a different shape and mark anything.
   So is every value of an output whose change or declaration is sensitive.
+  A value the rule would mask that is empty (``null``, ``""``, ``[]``,
+  ``{}``, or a container of nothing else) is kept empty instead, with no
+  note: it holds nothing to hide, and every view leaves an empty value
+  out.
 * **By value.** Values found under a mark (``before`` under the marks of
   both sides, as it is masked),
   and the values and defaults of variables declared sensitive, are
@@ -1198,6 +1202,18 @@ def _leaves(value: Any) -> Iterator[Any]:
         yield value
 
 
+def _is_blank(value: Any) -> bool:
+    """Whether ``value`` is null, ``""``, ``[]``, ``{}``, or a container of
+    nothing else, at any depth: what every view leaves out."""
+    if isinstance(value, dict):
+        return all(_is_blank(item) for item in value.values())
+
+    if isinstance(value, list):
+        return all(_is_blank(item) for item in value)
+
+    return value is None or value == ""
+
+
 def _any_true(marks: Any) -> bool:
     if marks is True:
         return True
@@ -1519,6 +1535,15 @@ class _Secrets:
         if _masks_whole(value, marks):
             if value is _MISSING:
                 return _MISSING, _any_true(unknown)
+
+            # An empty value has nothing to hide, so it is kept as it is and
+            # not noted; every view leaves it out. A container of empties
+            # becomes an empty one of its kind, so none of its keys reach
+            # the model.
+            if _is_blank(value):
+                empty = type(value)() if isinstance(value, dict | list) else value
+
+                return empty, _any_true(unknown)
 
             self.note(self._item, "value", path, Rule.MARK)
 

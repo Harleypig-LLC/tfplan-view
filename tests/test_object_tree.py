@@ -11,9 +11,12 @@ from tfplan_view.model import (
     ConfigPlan,
     Masked,
     OutputChange,
+    build_config,
 )
 from tfplan_view.object_tree import TIMES
 from tfplan_view.render_tree import render_tree
+from tfplan_view.sources import Plan
+from tfplan_view.summary import GroupBy
 
 
 def change(
@@ -63,7 +66,7 @@ def change(
     )
 
 
-def tree(*changes, outputs=(), detailed=False, group="config", ascii=False):
+def tree(*changes, outputs=(), detailed=False, group: GroupBy = "config", ascii=False):
     config = ConfigPlan(
         name="c", failed=False, changes=tuple(changes), outputs=tuple(outputs)
     )
@@ -572,3 +575,107 @@ def test_outputs_sit_last_under_an_outputs_node():
         '    ├── ip = "10.0.0.1"  (create)',
         "    └── pw = <masked>  (update)",
     ]
+
+
+# --- marked empty values: the empty rule outranks the mark -----------------
+
+
+def _plan(actions, before, after, before_sensitive, after_sensitive):
+    return {
+        "format_version": "1.2",
+        "configuration": {"root_module": {}},
+        "resource_changes": [
+            {
+                "address": "x_disk.a",
+                "mode": "managed",
+                "type": "x_disk",
+                "name": "a",
+                "change": {
+                    "actions": actions,
+                    "before": before,
+                    "after": after,
+                    "before_sensitive": before_sensitive,
+                    "after_sensitive": after_sensitive,
+                    "after_unknown": {},
+                },
+            }
+        ],
+    }
+
+
+def _rendered(data):
+    config = build_config(Plan("c", data))
+    text = render_tree([config], group="config", detailed=True, color=False, width=None)
+
+    return text.rsplit("\n\n", 1)[0].split("\n")[1:], config
+
+
+def test_a_marked_null_on_a_create_is_absent():
+    # Red if a marked null is masked again (the blank check in
+    # _Secrets._view dropped): `root_pass = <masked>` and
+    # `data = <masked>` would appear, with a note each.
+    lines, config = _rendered(
+        _plan(
+            ["create"],
+            None,
+            {"root_pass": None, "data": {}, "size": 1},
+            False,
+            {"root_pass": True, "data": True},
+        )
+    )
+
+    assert lines == ["└── x_disk.a  (create)", "    └── size = 1"]
+    assert config.masking == ()
+
+
+def test_a_marked_secret_that_goes_to_null_is_removed():
+    # Red if the null after side is masked: both sides would be <masked>
+    # and the line would read `(changed)`.
+    lines, _ = _rendered(
+        _plan(
+            ["delete", "create"],
+            {"root_pass": "old-secret-value-1", "size": 1},
+            {"root_pass": None, "size": 2},
+            {"root_pass": True},
+            {"root_pass": True},
+        )
+    )
+
+    assert lines == [
+        "└── x_disk.a  (replace)",
+        "    ├── root_pass = <masked>  (removed)",
+        "    └── size = 1 → 2",
+    ]
+    assert "old-secret-value-1" not in "\n".join(lines)
+
+
+def test_a_marked_null_becoming_a_secret_is_added():
+    lines, _ = _rendered(
+        _plan(
+            ["update"],
+            {"root_pass": None},
+            {"root_pass": "new-secret-value-2"},
+            {"root_pass": True},
+            {"root_pass": True},
+        )
+    )
+
+    assert lines == ["└── x_disk.a  (update)", "    └── root_pass = <masked>  (added)"]
+
+
+def test_a_marked_null_on_both_sides_shows_nothing():
+    # Two masked nulls would compare equal and draw nothing too, so what
+    # turns this red is the note: with the blank check in _Secrets._view
+    # dropped, the null is masked and --explain-masking lists it.
+    lines, config = _rendered(
+        _plan(
+            ["update"],
+            {"root_pass": None, "size": 1},
+            {"root_pass": None, "size": 2},
+            {"root_pass": True},
+            {"root_pass": True},
+        )
+    )
+
+    assert lines == ["└── x_disk.a  (update)", "    └── size = 1 → 2"]
+    assert config.masking == ()

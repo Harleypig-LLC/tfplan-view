@@ -6,7 +6,6 @@
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./empty.txt"                                                   │
-│   sensitive_content = <masked>                                               │
 ├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
 │ empty_unknown │ create  │ random_id      │ random_id.      │                 │
 │               │         │                │ pending         │                 │
@@ -54,7 +53,6 @@
 │   directory_permission = "0777"                                              │
 │   file_permission = "0777"                                                   │
 │   filename = "./replaced.txt"                                                │
-│   sensitive_content = <masked>                                               │
 ├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
 │ every_action  │ replace │ terraform_data │ terraform_data. │ (-/+) id,       │
 │               │         │                │ replaced        │ output,         │

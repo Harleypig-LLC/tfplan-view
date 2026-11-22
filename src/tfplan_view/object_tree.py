@@ -141,7 +141,9 @@ def _step_label(step: _Step) -> str:
 
     if kind == "key":
         # A masked key is bare; a plan key is always quoted.
-        return value if isinstance(value, Masked) else quoted(str(value))
+        text = str(value)
+
+        return text if isinstance(value, Masked) else quoted(text)
 
     return printable(str(value))
 
