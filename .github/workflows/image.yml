@@ -1,0 +1,155 @@
+name: Image
+
+# Every pull request builds, lints, checks and scans the image and pushes
+# nothing. A v* tag push does the same, then publishes that exact image to
+# GHCR under the version and `latest`. Not a required check.
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# Explicit, so a failed first stage of a pipe fails its step (pipefail).
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/harleypig-llc/tfplan-view
+  # Keep in step with POETRY_VERSION in ci.yml and the Dockerfile.
+  POETRY_VERSION: "2.5.1"
+  HADOLINT_IMAGE: ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  # trivy's March 2026 compromise is why this is a digest and not the
+  # marketplace action; stay at v0.72.0 or later for the later advisories.
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+
+jobs:
+  build:
+    name: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint the Dockerfile (hadolint)
+        run: >-
+          docker run --rm --network=none -v "$PWD:/mnt:ro" -w /mnt
+          "$HADOLINT_IMAGE" hadolint Dockerfile
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib
+          print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A tag that disagrees with pyproject.toml would publish one version
+      # under another's name.
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ $TAG != "v$VERSION" ]]; then
+            echo "::error::tag $TAG does not match pyproject.toml version $VERSION"
+            exit 1
+          fi
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ github.sha }}
+        run: >-
+          docker build
+          --label "org.opencontainers.image.version=$VERSION"
+          --label "org.opencontainers.image.revision=$REVISION"
+          --tag tfplan-view:ci .
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The check compares the image's output with the installed CLI's.
+      - name: Install the CLI
+        run: |
+          pipx install "poetry==$POETRY_VERSION"
+          poetry sync --only main
+
+      - name: Check the image
+        run: .github/scripts/check-image tfplan-view:ci
+
+      # Unfixed CVEs are not gated: the Dockerfile already takes every fix
+      # Debian's security pocket has, so an unfixed one has nothing to bump.
+      - name: Scan the image (trivy)
+        run: >-
+          docker run --rm
+          -v /var/run/docker.sock:/var/run/docker.sock
+          -v "$PWD/.trivyignore:/.trivyignore:ro"
+          "$TRIVY_IMAGE" image --ignorefile /.trivyignore
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          tfplan-view:ci
+
+      - name: Scan the Dockerfile (trivy)
+        run: >-
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt
+          "$TRIVY_IMAGE" config --exit-code 1 Dockerfile
+
+      - name: Save the image for publishing
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save tfplan-view:ci | gzip > "$RUNNER_TEMP/image.tar.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+  # Publishes the image the build job checked and scanned, never a rebuild,
+  # so this job runs no repository code and is the only one that can write
+  # packages.
+  publish:
+    name: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Load
+        run: gunzip --stdout "$RUNNER_TEMP/image.tar.gz" | docker load
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Push
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for tag in "$VERSION" latest; do
+            docker tag tfplan-view:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          echo "Published \`$digest\` as \`$VERSION\` and \`latest\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
