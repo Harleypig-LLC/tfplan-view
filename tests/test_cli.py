@@ -1,10 +1,18 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from tfplan_view import __version__
-from tfplan_view.cli import EXIT_INPUT, EXIT_USAGE, build_parser, main
+from tfplan_view.cli import (
+    EXIT_INPUT,
+    EXIT_OK,
+    EXIT_USAGE,
+    build_parser,
+    main,
+    use_color,
+)
 
 
 def run(capsys, *argv):
@@ -202,19 +210,89 @@ def test_one_bad_plan_among_good_ones_exits_1(capsys, tmp_path, write_plan):
     assert "bad:" in err
 
 
-# --- rendering stub --------------------------------------------------------
+# --- rendering -------------------------------------------------------------
+
+FIXTURE_PLANS = Path(__file__).parent / "fixtures" / "plans"
 
 
-def test_valid_input_reaches_the_rendering_stub(capsys, tmp_path, write_plan):
-    path = write_plan("servers.json")
+def test_valid_input_renders_the_tree_and_exits_0(capsys):
+    status, out, err = run(capsys, str(FIXTURE_PLANS), "broken=!")
 
-    status, out, err = run(capsys, f"servers={path}", "domains=!")
+    assert status == EXIT_OK
+    assert err == ""
+    assert out.startswith("empty_unknown  +3 ~2 outputs=2\n")
+    assert out.endswith("; 1 clean (no_changes)\n")
+    assert "Summary: 1 failed (broken);" in out
 
-    # Nothing on stdout: an empty render must never read as a clean plan.
-    assert status == EXIT_INPUT
+
+def test_group_and_detailed_reach_the_renderer(capsys):
+    _, out, _ = run(
+        capsys, "--group", "action", "--detailed", f"m={FIXTURE_PLANS}/modules.json"
+    )
+
+    assert out.startswith("create  +5\n")
+    assert 'input.name = "b.example"' in out
+
+
+def test_ascii_reaches_the_renderer(capsys):
+    _, out, _ = run(capsys, "--ascii", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "|-- create" in out
+
+
+@pytest.mark.parametrize(
+    ("argv", "issue"),
+    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
+    ids=["table", "interactive"],
+)
+def test_unbuilt_outputs_exit_2_and_print_nothing(capsys, argv, issue):
+    status, out, err = run(capsys, *argv, f"m={FIXTURE_PLANS}/modules.json")
+
+    assert status == EXIT_USAGE
     assert out == ""
-    assert "read 2 plan(s)" in err
-    assert "not implemented" in err
+    assert f"not implemented yet ({issue})" in err
+
+
+def test_no_colour_when_stdout_is_not_a_terminal(capsys, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    _, out, _ = run(capsys, f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "\x1b" not in out
+
+
+@pytest.mark.parametrize(
+    ("tty", "no_color_flag", "env", "expected"),
+    [
+        (True, False, None, True),
+        (False, False, None, False),
+        (True, True, None, False),
+        (True, False, "1", False),
+        (True, False, "", True),
+    ],
+    ids=["tty", "not-a-tty", "--no-color", "NO_COLOR", "empty-NO_COLOR"],
+)
+def test_use_color(monkeypatch, tty, no_color_flag, env, expected):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: tty, raising=False)
+
+    if env is None:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+
+    else:
+        monkeypatch.setenv("NO_COLOR", env)
+
+    assert use_color(no_color_flag) is expected
+
+
+def test_a_terminal_gets_colour(capsys, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr("tfplan_view.cli.use_color", lambda no_color: not no_color)
+
+    _, out, _ = run(capsys, f"m={FIXTURE_PLANS}/modules.json")
+    _, plain, _ = run(capsys, "--no-color", f"m={FIXTURE_PLANS}/modules.json")
+
+    assert "\x1b[" in out
+    assert "\x1b" not in plain
 
 
 # --- the console entry point -----------------------------------------------

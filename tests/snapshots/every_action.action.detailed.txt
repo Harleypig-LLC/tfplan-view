@@ -1,0 +1,34 @@
+create  +1
+└── every_action  +1
+    └── created
+        └── input = "new"
+update  ~1
+└── every_action  ~1
+    └── updated: input, output
+        ├── id = "00000000-0000-4000-8000-000000000003"
+        └── input = "v2"
+replace  -/+3
+└── every_action  -/+3
+    ├── replaced (-/+): id, output, triggers_replace
+    │   ├── input = "kept"
+    │   └── triggers_replace = "r2"
+    ├── replaced_cbd (+/-): id, output, triggers_replace
+    │   ├── input = "kept"
+    │   └── triggers_replace = "r2"
+    └── replaced_file (-/+): content, content_base64sha256, content_base64sha512, content_md5, content_sha1, content_sha256, content_sha512, id
+        ├── content = "second\n"
+        ├── directory_permission = "0777"
+        ├── file_permission = "0777"
+        ├── filename = "./replaced.txt"
+        └── sensitive_content = (sensitive)
+delete  -1
+└── every_action  -1
+    └── destroyed
+move  move=1
+└── every_action  move=1
+    └── renamed_new (from terraform_data.renamed_old)
+        ├── id = "00000000-0000-4000-8000-000000000001"
+        ├── input = "moved"
+        └── output = "moved"
+
+Summary: 0 failed; 1 with changes (+1 ~1 -/+3 -1 move=1); 0 clean

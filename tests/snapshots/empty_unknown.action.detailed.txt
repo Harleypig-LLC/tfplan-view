@@ -1,0 +1,22 @@
+create  +3 outputs=2
+└── empty_unknown  +3 outputs=2
+    ├── created
+    │   └── input.known = "visible"
+    ├── empty_content
+    │   ├── directory_permission = "0777"
+    │   ├── file_permission = "0777"
+    │   ├── filename = "./empty.txt"
+    │   └── sensitive_content = (sensitive)
+    ├── pending
+    │   └── byte_length = 4
+    ├── output.empty_out
+    └── output.unknown_out
+update  ~2
+└── empty_unknown  ~2
+    ├── becomes_unknown: input, output
+    │   └── id = "00000000-0000-4000-8000-000000000001"
+    └── empties_updated: input, output
+        ├── id = "00000000-0000-4000-8000-000000000002"
+        └── input.known = "v2"
+
+Summary: 0 failed; 1 with changes (+3 ~2 outputs=2); 0 clean

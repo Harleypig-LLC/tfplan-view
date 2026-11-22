@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 
 from tfplan_view import __version__
 from tfplan_view.model import load_config
+from tfplan_view.render_tree import render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
 
 EXIT_OK = 0
@@ -79,6 +81,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--ascii",
+        action="store_true",
+        help="draw the tree with ASCII characters instead of box drawing",
+    )
+
+    parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
 
@@ -111,12 +119,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_INPUT
 
-    # TODO: render the configs (#4 tree, #6 table, #8 TUI). Until then every
-    # input is read, validated and modelled, and nothing is printed to stdout,
-    # so a caller cannot mistake an empty render for a clean plan.
-    print(
-        f"{PROG}: read {len(configs)} plan(s); rendering is not implemented yet",
-        file=sys.stderr,
+    if args.interactive:
+        print(f"{PROG}: --interactive is not implemented yet (#8)", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.format == "table":
+        print(f"{PROG}: --format table is not implemented yet (#6)", file=sys.stderr)
+        return EXIT_USAGE
+
+    sys.stdout.write(
+        render_tree(
+            configs,
+            group=args.group,
+            detailed=args.detailed,
+            color=use_color(args.no_color),
+            ascii=args.ascii,
+        )
     )
 
-    return EXIT_INPUT
+    return EXIT_OK
+
+
+def use_color(no_color: bool) -> bool:
+    """Colour only a terminal, and never with --no-color or NO_COLOR set.
+
+    NO_COLOR counts when present and not empty (https://no-color.org).
+    """
+    return not no_color and not os.environ.get("NO_COLOR") and sys.stdout.isatty()
