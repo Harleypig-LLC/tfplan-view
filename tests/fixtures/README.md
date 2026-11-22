@@ -19,11 +19,12 @@ every file under `plans/` and `plans-tofu/` is the output of
 ## The plans contain sensitive canaries on purpose
 
 `sensitive` carries the strings `SENSITIVE-CANARY-1` to
-`SENSITIVE-CANARY-8`. They are sentinels, not secrets, and they are in the
-plans in plain text because that is what real plan JSON does with a
-sensitive value. A test asserts that none of them appears in any output.
-Grep for `SENSITIVE-CANARY` rather than for one number, so a canary added
-later is covered.
+`SENSITIVE-CANARY-8`, and `ordinary` carries `SENSITIVE-CANARY-9`. They
+are sentinels, not secrets, and they are in the plans in plain text
+because that is what real plan JSON does with a sensitive value. A test
+asserts that none of them appears in any output. Grep for
+`SENSITIVE-CANARY` rather than for one number, so a canary added later is
+covered.
 
 ## Cases
 
@@ -102,6 +103,23 @@ path in `after_unknown`; it is never a `null` in `after`.
   matches.
 - `random_id.imported_replaced` — `delete, create` with `importing`:
   imported, and `keepers` forces a replace.
+
+**`ordinary`** — ordinary values under a sensitive mark, as a real
+provider keeps them (#29). A sensitive variable holds `terraform_data`,
+`data`, `modules`, `hosts`, `input` and `example` beside canary 9, and is
+passed whole into `module.modules`, a `for_each` over `a.example` and
+`b.example`. Each ordinary value equals or is inside a resource type, a
+resource or module name, an output name, an attribute name or an instance
+key elsewhere in the plan, and none of them may mask it. Everything is a
+create, as stage1 is empty:
+
+- `module.modules["a.example"].terraform_data.data` and its `b.example`
+  twin — `input.settings` is marked whole.
+- `terraform_data.copy` — `input.url` holds canary 9 inside a longer
+  string, made `nonsensitive`, so nothing marks it and only the substring
+  rule masks it; `input.plain` is made of the ordinary values and must
+  show.
+- outputs `hosts` (a map keyed by instance key) and `modules` (the keys).
 
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.

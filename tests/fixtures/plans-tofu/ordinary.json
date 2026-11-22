@@ -1,0 +1,445 @@
+{
+  "configuration": {
+    "provider_config": {
+      "local": {
+        "full_name": "registry.opentofu.org/hashicorp/local",
+        "name": "local",
+        "version_constraint": "2.9.1"
+      },
+      "random": {
+        "full_name": "registry.opentofu.org/hashicorp/random",
+        "name": "random",
+        "version_constraint": "3.9.1"
+      },
+      "terraform": {
+        "full_name": "terraform.io/builtin/terraform",
+        "name": "terraform"
+      }
+    },
+    "root_module": {
+      "module_calls": {
+        "modules": {
+          "expressions": {
+            "host": {
+              "references": [
+                "each.key"
+              ]
+            },
+            "settings": {
+              "references": [
+                "var.settings"
+              ]
+            }
+          },
+          "module": {
+            "outputs": {
+              "label": {
+                "expression": {
+                  "references": [
+                    "var.host"
+                  ]
+                }
+              }
+            },
+            "resources": [
+              {
+                "address": "terraform_data.data",
+                "expressions": {
+                  "input": {
+                    "references": [
+                      "var.host",
+                      "var.settings"
+                    ]
+                  }
+                },
+                "mode": "managed",
+                "name": "data",
+                "provider_config_key": "terraform",
+                "schema_version": 0,
+                "type": "terraform_data"
+              }
+            ],
+            "variables": {
+              "host": {
+                "required": true,
+                "type": "string"
+              },
+              "settings": {
+                "required": true,
+                "sensitive": true
+              }
+            }
+          },
+          "source": "../modules/host"
+        }
+      },
+      "outputs": {
+        "hosts": {
+          "expression": {
+            "references": [
+              "module.modules"
+            ]
+          }
+        },
+        "modules": {
+          "expression": {
+            "references": [
+              "module.modules"
+            ]
+          }
+        }
+      },
+      "resources": [
+        {
+          "address": "terraform_data.copy",
+          "expressions": {
+            "input": {
+              "references": [
+                "var.settings.token",
+                "var.settings"
+              ]
+            }
+          },
+          "mode": "managed",
+          "name": "copy",
+          "provider_config_key": "terraform",
+          "schema_version": 0,
+          "type": "terraform_data"
+        }
+      ],
+      "variables": {
+        "settings": {
+          "default": {
+            "attr": "input",
+            "call": "modules",
+            "domain": "example",
+            "kind": "terraform_data",
+            "name": "data",
+            "output": "hosts",
+            "token": "SENSITIVE-CANARY-9"
+          },
+          "sensitive": true
+        }
+      }
+    }
+  },
+  "errored": false,
+  "format_version": "1.2",
+  "output_changes": {
+    "hosts": {
+      "actions": [
+        "create"
+      ],
+      "after": {
+        "a.example": "a.example",
+        "b.example": "b.example"
+      },
+      "after_sensitive": false,
+      "after_unknown": false,
+      "before": null,
+      "before_sensitive": false
+    },
+    "modules": {
+      "actions": [
+        "create"
+      ],
+      "after": [
+        "a.example",
+        "b.example"
+      ],
+      "after_sensitive": false,
+      "after_unknown": false,
+      "before": null,
+      "before_sensitive": false
+    }
+  },
+  "planned_values": {
+    "outputs": {
+      "hosts": {
+        "sensitive": false,
+        "type": [
+          "object",
+          {
+            "a.example": "string",
+            "b.example": "string"
+          }
+        ],
+        "value": {
+          "a.example": "a.example",
+          "b.example": "b.example"
+        }
+      },
+      "modules": {
+        "sensitive": false,
+        "type": [
+          "list",
+          "string"
+        ],
+        "value": [
+          "a.example",
+          "b.example"
+        ]
+      }
+    },
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.modules[\"a.example\"]",
+          "resources": [
+            {
+              "address": "module.modules[\"a.example\"].terraform_data.data",
+              "mode": "managed",
+              "name": "data",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "settings": true
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "host": "a.example",
+                  "settings": {
+                    "attr": "input",
+                    "call": "modules",
+                    "domain": "example",
+                    "kind": "terraform_data",
+                    "name": "data",
+                    "output": "hosts",
+                    "token": "SENSITIVE-CANARY-9"
+                  }
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        },
+        {
+          "address": "module.modules[\"b.example\"]",
+          "resources": [
+            {
+              "address": "module.modules[\"b.example\"].terraform_data.data",
+              "mode": "managed",
+              "name": "data",
+              "provider_name": "terraform.io/builtin/terraform",
+              "schema_version": 0,
+              "sensitive_values": {
+                "input": {
+                  "settings": true
+                },
+                "output": {}
+              },
+              "type": "terraform_data",
+              "values": {
+                "input": {
+                  "host": "b.example",
+                  "settings": {
+                    "attr": "input",
+                    "call": "modules",
+                    "domain": "example",
+                    "kind": "terraform_data",
+                    "name": "data",
+                    "output": "hosts",
+                    "token": "SENSITIVE-CANARY-9"
+                  }
+                },
+                "triggers_replace": null
+              }
+            }
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "address": "terraform_data.copy",
+          "mode": "managed",
+          "name": "copy",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "sensitive_values": {
+            "input": {},
+            "output": {}
+          },
+          "type": "terraform_data",
+          "values": {
+            "input": {
+              "plain": "terraform_data-modules-example",
+              "url": "https://u:SENSITIVE-CANARY-9@a.example/"
+            },
+            "triggers_replace": null
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.13.9",
+    "values": {
+      "outputs": {
+        "hosts": {
+          "sensitive": false,
+          "type": [
+            "object",
+            {
+              "a.example": "string",
+              "b.example": "string"
+            }
+          ],
+          "value": {
+            "a.example": "a.example",
+            "b.example": "b.example"
+          }
+        },
+        "modules": {
+          "sensitive": false,
+          "type": [
+            "list",
+            "string"
+          ],
+          "value": [
+            "a.example",
+            "b.example"
+          ]
+        }
+      },
+      "root_module": {}
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.copy",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "plain": "terraform_data-modules-example",
+            "url": "https://u:SENSITIVE-CANARY-9@a.example/"
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {},
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "name": "copy",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.modules[\"a.example\"].terraform_data.data",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "host": "a.example",
+            "settings": {
+              "attr": "input",
+              "call": "modules",
+              "domain": "example",
+              "kind": "terraform_data",
+              "name": "data",
+              "output": "hosts",
+              "token": "SENSITIVE-CANARY-9"
+            }
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "settings": true
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {
+            "settings": {}
+          },
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.modules[\"a.example\"]",
+      "name": "data",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    },
+    {
+      "address": "module.modules[\"b.example\"].terraform_data.data",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "after": {
+          "input": {
+            "host": "b.example",
+            "settings": {
+              "attr": "input",
+              "call": "modules",
+              "domain": "example",
+              "kind": "terraform_data",
+              "name": "data",
+              "output": "hosts",
+              "token": "SENSITIVE-CANARY-9"
+            }
+          },
+          "triggers_replace": null
+        },
+        "after_sensitive": {
+          "input": {
+            "settings": true
+          },
+          "output": {}
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {
+            "settings": {}
+          },
+          "output": true
+        },
+        "before": null,
+        "before_sensitive": false
+      },
+      "mode": "managed",
+      "module_address": "module.modules[\"b.example\"]",
+      "name": "data",
+      "provider_name": "terraform.io/builtin/terraform",
+      "type": "terraform_data"
+    }
+  ],
+  "terraform_version": "1.13.9",
+  "timestamp": "2000-01-01T00:00:00Z",
+  "variables": {
+    "settings": {
+      "value": {
+        "attr": "input",
+        "call": "modules",
+        "domain": "example",
+        "kind": "terraform_data",
+        "name": "data",
+        "output": "hosts",
+        "token": "SENSITIVE-CANARY-9"
+      }
+    }
+  }
+}

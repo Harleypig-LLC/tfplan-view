@@ -40,6 +40,20 @@
 │               │         │                │ disks.          │                 │
 │               │         │                │ terraform_data. │                 │
 │               │         │                │ disk[1]         │                 │
+│ ordinary      │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ copy            │                 │
+│ ordinary      │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ modules["a.exam │                 │
+│               │         │                │ ple"].          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ data            │                 │
+│ ordinary      │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ modules["b.exam │                 │
+│               │         │                │ ple"].          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ data            │                 │
+│ ordinary      │ create  │                │ output.hosts    │                 │
+│ ordinary      │ create  │                │ output.modules  │                 │
 │ sensitive     │ create  │ terraform_data │ terraform_data. │                 │
 │               │         │                │ created         │                 │
 │ empty_unknown │ update  │ terraform_data │ terraform_data. │ input, output   │
@@ -101,5 +115,5 @@
 └───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
 
 Summary: 1 failed (broken);
-         5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3);
+         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
          1 clean (no_changes)

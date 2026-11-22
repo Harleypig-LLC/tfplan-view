@@ -15,6 +15,8 @@ shown lives here and is layout-free:
   sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
   pairs the detailed view shows, dropping empty and unknown values.
+* :func:`masking_lines` lists what the model masked and why, for
+  ``--explain-masking``.
 * :func:`printable` makes plan-derived text safe to write to a terminal,
   :func:`encodable` escapes what an output encoding cannot write, and
   :func:`display_width` measures text in terminal columns.
@@ -34,7 +36,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from tfplan_view.model import Action, Change, ConfigPlan, Masked, OutputChange
+from tfplan_view.model import (
+    Action,
+    Change,
+    ConfigPlan,
+    Masked,
+    MaskNote,
+    Origin,
+    OutputChange,
+)
 
 GroupBy = Literal["config", "action"]
 
@@ -355,7 +365,8 @@ def _index_text(index: str | int | None) -> str:
     if index is None:
         return ""
 
-    if isinstance(index, int):
+    # A masked key is bare; a plan key is always quoted (see _path_key).
+    if isinstance(index, Masked | int):
         return f"[{index}]"
 
     return f"[{quoted(index)}]"
@@ -416,6 +427,11 @@ def _entries(
 def _key_label(key: str | int) -> str:
     if isinstance(key, int):
         return f"[{key}]"
+
+    # A masked key is bare, and the "(" in it keeps a plan key that spells
+    # the same text quoted.
+    if isinstance(key, Masked):
+        return key
 
     if _BARE_KEY.fullmatch(key):
         return key
@@ -722,3 +738,48 @@ def value_text(value: JsonValue) -> str:
         return quoted(value)
 
     return json.dumps(value)
+
+
+# --- what was masked, for --explain-masking --------------------------------
+
+MASKING_HEADING = "Masked:"
+
+
+def _steps(path: Sequence[str | int]) -> str:
+    return "".join(
+        f"[{step}]" if isinstance(step, int) else _path_key(step) for step in path
+    )
+
+
+def _origin_text(origin: Origin) -> str:
+    return f"{printable(origin.item)} {origin.side}{_steps(origin.path)}"
+
+
+def masking_line(config: str, note: MaskNote) -> str:
+    """One mask as ``config: item part path: rule[, collected from …]``.
+
+    It names what was masked and where the matching secret was collected,
+    never the secret, its length or a hash of it.
+    """
+    path = _steps(note.path).removeprefix(".")
+    text = f"{printable(config)}: {printable(note.item)} {note.part}"
+
+    if path:
+        text += f" {path}"
+
+    text += f": {note.rule}"
+
+    if note.source is not None:
+        text += f", collected from {_origin_text(note.source)}"
+
+        if note.more:
+            text += f" (and {note.more} more)"
+
+    return text
+
+
+def masking_lines(configs: Sequence[ConfigPlan]) -> list[str]:
+    """The ``--explain-masking`` section: a heading, then one line a mask."""
+    lines = [masking_line(c.name, note) for c in configs for note in c.masking]
+
+    return [MASKING_HEADING, *(f"  {line}" for line in lines or ["nothing"])]

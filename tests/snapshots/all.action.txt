@@ -1,4 +1,4 @@
-create  +10 outputs=2
+create  +13 outputs=4
 ├── empty_unknown  +3 outputs=2  [created, empty_content, pending,
 │                                 output.empty_out, output.unknown_out]
 ├── every_action  +1  [created]
@@ -6,6 +6,10 @@ create  +10 outputs=2
 │   └── hosts
 │       └── b.example  [boot_disk, firewall, instance]
 │           └── disks  [disk[0], disk[1]]
+├── ordinary  +3 outputs=2  [copy, output.hosts, output.modules]
+│   └── modules
+│       ├── a.example  [data]
+│       └── b.example  [data]
 └── sensitive  +1  [created]
 update  ~7 outputs=1
 ├── empty_unknown  ~2  [becomes_unknown: input, output; empties_updated: input,
@@ -36,5 +40,5 @@ forget  forget=1
 └── forget_import  forget=1  [forgotten]
 
 Summary: 1 failed (broken);
-         5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3);
+         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
          1 clean (no_changes)
