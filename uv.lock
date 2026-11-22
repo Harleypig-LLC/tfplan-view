@@ -355,7 +355,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pydantic", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2.5" },
     { name = "textual", marker = "extra == 'tui'", specifier = ">=8" },
 ]
 provides-extras = ["tui"]

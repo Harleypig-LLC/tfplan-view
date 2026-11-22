@@ -33,7 +33,8 @@ pipx install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-v
 uv tool install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-view.git'
 ```
 
-The core needs Python 3.11 or later and one runtime dependency, Pydantic 2.
+The core needs Python 3.11 or later and one runtime dependency, Pydantic
+2.5 or later (the first release with `JsonValue`).
 
 ## Usage
 
@@ -105,12 +106,15 @@ clean.
 | `update` | `["update"]` |
 | `delete` | `["delete"]` |
 | `replace` | `["delete", "create"]` (`-/+`) or `["create", "delete"]` (`+/-`); which order is kept |
+| `replace`, flagged as forgetting | `["forget", "create"]` or `["create", "forget"]`: the old object leaves state rather than being destroyed |
 | `move` | `["no-op"]` with a `previous_address` from a `moved` block |
 | `forget` | `["forget"]`: removed from state by a `removed` block, not destroyed |
 | `import` | `["no-op"]` that is importing; an import that also updates or replaces keeps that action and is flagged as importing |
 
 Any other `no-op`, and every `read`, is not shown. An action list outside
-this table is refused with exit 1. Changed output values are shown too.
+this table is shown as `other`, carrying the plan's own action names; a
+valid plan is never refused for its actions. A change to a deposed object
+names the object. Output changes are mapped the same way.
 
 Only `format_version` 1.x is read, and the input must be a plan (it has
 `resource_changes` or `planned_values`), not state.
@@ -126,29 +130,44 @@ and delete them once rendered. `tfplan-view` never writes plan data to disk.
 Every output is built from one change model, and secrets are masked while
 that model is built, so no output mode sees an unmasked value. A masked
 value is shown as the fixed string `(sensitive)`, never as its length or a
-hash. Two rules apply, and either alone leaks on real plans:
+hash; a masked map key is `(sensitive)#1`, `(sensitive)#2`, and so on.
 
-- **By mark.** Anything `before_sensitive` or `after_sensitive` marks, at
-  any depth, and the whole value of an output that is marked or declared
-  `sensitive`.
-- **By value.** Every value found under a mark, and every value and default
-  of a variable declared `sensitive`, is remembered. Any other value, map
-  key, address or attribute name that equals one of them is masked, and so
-  is any string containing one that is 6 characters or longer. This
-  catches the copies providers make into attributes nothing marks, such as
-  a computed `output` derived from a sensitive `input`.
+**No prior value is kept.** The model holds the names of the attributes that
+change and the planned (`after`) value, never the `before` value, and an
+output only its planned value. A secret that exists only in the prior
+state, such as a deleted resource's, a rotated password's old value, or an
+attribute whose mark the prior state lost, has nowhere to appear.
 
-The by-value rule masks on purpose more than it must: a sensitive `true`
-or `8080` hides every equal value in the plan.
+The planned value is masked by two rules, and either alone leaks on real
+plans:
+
+- **By mark.** Anything `after_sensitive` marks, at any depth; a list whose
+  marks are a different length from it; a value whose marks have a
+  different shape and mark anything; and the whole value of an output that
+  is marked or declared `sensitive`. Where a value is masked, what the plan
+  says is unknown under it is reduced to one true or false.
+- **By value.** Every value found under a mark (prior marks included), and
+  every value and default of a variable declared `sensitive`, is
+  remembered. Any string, map key, address or attribute name that equals a
+  remembered string is masked, and so is any string containing one 6
+  characters or longer. A number is compared by value, so `8080`, `8080.0`
+  and `"8080"` all match a sensitive `8080`. This catches the copies
+  providers make into attributes nothing marks, such as a computed `output`
+  derived from a sensitive `input`.
 
 What it cannot catch:
 
+- a sensitive boolean, or a sensitive number of fewer than 3 digits, copied
+  somewhere unmarked: neither is remembered, since every plan is full of
+  them. Where they are marked they are masked;
 - a secret transformed before it is copied (upper-cased, base64-encoded,
   hashed, split), or a secret under 6 characters embedded in a longer
   string;
-- a value passed to a module variable declared `sensitive`, unless it is
-  also the variable's default or marked somewhere: the plan does not record
-  module variable values;
+- a map key, unless the whole map is marked: a mark on a value does not
+  mark its key;
+- a value passed to a child module's variable declared `sensitive`: the
+  plan does not record module variable values, so only the marks the
+  module propagates, and the variable's default, protect it;
 - a secret that the provider and the plan never mark and no sensitive
   variable carries.
 

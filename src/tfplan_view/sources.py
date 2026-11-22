@@ -85,7 +85,7 @@ def _scan_dir(directory: Path) -> list[Source]:
     try:
         entries = sorted(directory.iterdir())
     except OSError as exc:
-        raise InputError(f"{directory}: {exc.strerror}") from exc
+        raise InputError(f"{directory}: {exc.strerror}") from None
 
     for entry in entries:
         if entry.suffix == PLAN_SUFFIX and entry.is_file():
@@ -136,7 +136,7 @@ def load_plan(source: Source) -> Plan:
     try:
         raw = source.path.read_bytes()
     except OSError as exc:
-        raise InputError(f"{source.name}: {source.path}: {exc.strerror}") from exc
+        raise InputError(f"{source.name}: {source.path}: {exc.strerror}") from None
 
     if raw.startswith(ZIP_SIGNATURE):
         raise InputError(
@@ -146,15 +146,15 @@ def load_plan(source: Source) -> Plan:
 
     try:
         text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise InputError(f"{source.name}: {source.path}: not UTF-8 text") from exc
+    except UnicodeDecodeError:
+        raise InputError(f"{source.name}: {source.path}: not UTF-8 text") from None
 
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise InputError(
             f"{source.name}: {source.path}: not JSON (line {exc.lineno})"
-        ) from exc
+        ) from None
 
     # `terraform show -json` on a plan always carries format_version; a bare
     # list, string or unrelated object is not a plan.
