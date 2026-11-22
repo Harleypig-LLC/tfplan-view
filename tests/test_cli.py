@@ -658,11 +658,7 @@ def _canary_plan() -> dict:
                         "command": f"mysql --password={PASSPHRASE} -e 'select 1'",
                     },
                     "before_sensitive": False,
-                    # Each scalar marked: a whole-marked container's leaves
-                    # are not collected (#31).
-                    "after_sensitive": {
-                        "secrets": {"pw": True, "phrase": True, "token": True}
-                    },
+                    "after_sensitive": {"secrets": True},
                     "after_unknown": {},
                 },
             }

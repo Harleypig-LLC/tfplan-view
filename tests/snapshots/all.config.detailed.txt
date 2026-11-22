@@ -131,7 +131,7 @@ sensitive  +1 ~3 -1 outputs=1
 │       └── (sensitive)
 └── delete
     └── destroyed
-whole_marks  +4 outputs=1
+whole_marks  +3 outputs=1
 └── create
     ├── accounts
     │   ├── input.authorized_users[0] = "admin"
@@ -139,8 +139,6 @@ whole_marks  +4 outputs=1
     │   ├── input.login = (sensitive)
     │   ├── input.sizes[0] = "g6-standard-2"
     │   └── input.sizes[1] = "g6-nanode-1"
-    ├── configs
-    │   └── input = (sensitive)
     ├── output.server_configs
     │   └── (sensitive)
     └── hosts
@@ -157,5 +155,5 @@ whole_marks  +4 outputs=1
 broken  FAILED: did not plan
 
 Summary: 1 failed (broken);
-         7 with changes (+17 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

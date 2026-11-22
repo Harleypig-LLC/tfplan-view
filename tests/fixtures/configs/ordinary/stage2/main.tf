@@ -1,6 +1,6 @@
 # A sensitive object holding ordinary values, each equal to or inside an
 # identifier or an instance key elsewhere in this plan. None of them may
-# mask what it matches.
+# mask what it matches; only the canary is a secret.
 variable "settings" {
   sensitive = true
   default = {
@@ -10,13 +10,8 @@ variable "settings" {
     output = "hosts"          # an output name
     attr   = "input"          # an attribute name
     domain = "example"        # inside every instance key
+    token  = "SENSITIVE-CANARY-9"
   }
-}
-
-# The secret, a scalar: only a scalar under a mark is collected by value.
-variable "token" {
-  sensitive = true
-  default   = "SENSITIVE-CANARY-9"
 }
 
 module "modules" {
@@ -31,7 +26,7 @@ module "modules" {
 # substring rule masks, beside a plain string made of the ordinary values.
 resource "terraform_data" "copy" {
   input = {
-    url   = nonsensitive("https://u:${var.token}@a.example/")
+    url   = nonsensitive("https://u:${var.settings.token}@a.example/")
     plain = "terraform_data-modules-example"
   }
 }

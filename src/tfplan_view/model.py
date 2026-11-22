@@ -16,10 +16,10 @@ Masking ``after`` runs two rules, and each one alone leaks on real plans:
   replaced by :data:`MASK`, and so is a list whose marks are a different
   length, or a value whose marks have a different shape and mark anything.
   So is every value of an output whose change or declaration is sensitive.
-* **By value.** Scalars found under a mark of their own
-  (``before_sensitive`` included), and the scalar values and defaults of
-  variables declared sensitive, are collected; a mark of ``true`` on a
-  whole container masks it but collects nothing in it. Any string leaf,
+* **By value.** Values found under a mark (``before_sensitive`` included),
+  and the values and defaults of variables declared sensitive, are
+  collected, except that an output masked whole collects only scalars: a
+  container it masks whole is masked but not collected. Any string leaf,
   map key or instance key equal to a collected string is masked, and so
   is one containing a collected string that :func:`substring_eligible`
   accepts; any number equal in value to a collected number is masked,
@@ -510,8 +510,10 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
     for key, change in output_changes:
         before_marks, after_marks = _output_marks(key, change, sensitive_outputs)
         item = OUTPUT_ITEM + key
-        secrets.add_marked(change.before, before_marks, _Found(item, "before"))
-        secrets.add_marked(change.after, after_marks, _Found(item, "after"))
+        # An output collects no whole-marked container (_marked_leaves).
+        before, after = _Found(item, "before"), _Found(item, "after")
+        secrets.add_marked(change.before, before_marks, before, containers=False)
+        secrets.add_marked(change.after, after_marks, after, containers=False)
 
     _add_sensitive_variables(secrets, root, raw.variables or {})
 
@@ -1131,33 +1133,36 @@ def _masks_whole(value: Any, marks: Any) -> bool:
 
 
 def _marked_leaves(
-    value: Any, marks: Any, path: tuple[str | int, ...] = ()
+    value: Any,
+    marks: Any,
+    path: tuple[str | int, ...] = (),
+    containers: bool = True,
 ) -> Iterator[tuple[Any, tuple[str | int, ...]]]:
     """Every leaf of ``value`` the by-value rule collects, with the mark's path.
 
-    A mark of ``true`` on a container (object, map, list or set) masks it
-    whole but collects none of it: Terraform carries a sensitive value's
-    mark through expressions, so the by-value rule is a backstop for a
-    scalar a provider copies unmarked, and collecting an aggregate would
-    make every ordinary name, size and key in it a secret. Marks that
-    disagree with the value's shape still collect what they mask, since
-    which part they meant is unknown.
+    Everything the by-mark rule masks is collected, unless ``containers`` is
+    false: then a container the by-mark rule masks whole (a mark of
+    ``true``, or marks whose shape disagrees with it) collects nothing, and
+    only a masked scalar is collected. Outputs are read that way. A
+    whole-marked output is derived from sensitive sources elsewhere in the
+    plan, which are collected where they are, and collecting an output
+    holding a whole config map would make every name, size and key in it a
+    secret. A resource's provider marks and a sensitive variable can be the
+    only place a secret appears, so they collect everything they mask.
     """
-    if marks is True and isinstance(value, dict | list):
-        return
-
     if _masks_whole(value, marks):
-        for leaf in _leaves(value):
-            yield leaf, path
+        if containers or not isinstance(value, dict | list):
+            for leaf in _leaves(value):
+                yield leaf, path
 
     elif isinstance(marks, dict) and isinstance(value, dict):
         for key, sub in marks.items():
             if key in value:
-                yield from _marked_leaves(value[key], sub, (*path, key))
+                yield from _marked_leaves(value[key], sub, (*path, key), containers)
 
     elif isinstance(marks, list) and isinstance(value, list):
         for i, (item, sub) in enumerate(zip(value, marks, strict=True)):
-            yield from _marked_leaves(item, sub, (*path, i))
+            yield from _marked_leaves(item, sub, (*path, i), containers)
 
 
 class _Found(NamedTuple):
@@ -1248,8 +1253,10 @@ class _Secrets:
         self._item = ""
         self._attributes = False
 
-    def add_marked(self, value: Any, marks: Any, found: _Found) -> None:
-        for leaf, path in _marked_leaves(value, marks):
+    def add_marked(
+        self, value: Any, marks: Any, found: _Found, containers: bool = True
+    ) -> None:
+        for leaf, path in _marked_leaves(value, marks, containers=containers):
             self._add(leaf, found._replace(path=path))
 
     def _add(self, leaf: Any, found: _Found) -> None:

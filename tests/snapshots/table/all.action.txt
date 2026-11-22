@@ -58,8 +58,6 @@
 │               │         │                │ created         │                 │
 │ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
 │               │         │                │ accounts        │                 │
-│ whole_marks   │ create  │ terraform_data │ terraform_data. │                 │
-│               │         │                │ configs         │                 │
 │ whole_marks   │ create  │ terraform_data │ module.         │                 │
 │               │         │                │ hosts["a.exampl │                 │
 │               │         │                │ e"].            │                 │
@@ -131,5 +129,5 @@
 └───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
 
 Summary: 1 failed (broken);
-         7 with changes (+17 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

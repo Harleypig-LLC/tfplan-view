@@ -1,10 +1,9 @@
-# A sensitive object variable and a sensitive output each holding a whole
-# server map keyed by the for_each keys, as a servers config's
-# server_configs output does. Their leaves are host names, users and sizes,
-# not secrets, and must not mask the same names elsewhere.
-variable "servers" {
-  sensitive = true
-  default = {
+# A sensitive output holding a whole server map keyed by the for_each keys,
+# as a servers config's server_configs output does. Its leaves are host
+# names, users and sizes, not secrets, and must not mask the same names
+# elsewhere: an output masked whole collects only scalars.
+locals {
+  servers = {
     "a.example" = { user = "admin", size = "g6-standard-2" }
     "b.example" = { user = "deploy", size = "g6-nanode-1" }
   }
@@ -18,7 +17,7 @@ variable "password" {
 
 module "hosts" {
   source   = "../modules/host"
-  for_each = toset(["a.example", "b.example"])
+  for_each = local.servers
 
   host     = each.key
   password = var.password
@@ -35,11 +34,6 @@ resource "terraform_data" "accounts" {
 }
 
 output "server_configs" {
-  value     = var.servers
+  value     = local.servers
   sensitive = true
-}
-
-# The variable's whole map in a resource, marked whole there too.
-resource "terraform_data" "configs" {
-  input = var.servers
 }

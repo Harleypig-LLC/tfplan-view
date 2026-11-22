@@ -343,27 +343,27 @@ plans:
   different shape and mark anything; and the whole value of an output that
   is marked or declared `sensitive`. Where a value is masked, what the plan
   says is unknown under it is reduced to one true or false.
-- **By value.** Every scalar found under a mark of its own (prior marks
-  included), and every scalar value and default of a variable declared
-  `sensitive`, is remembered. Any string, map key or instance key that
-  equals a remembered string is masked, and so is one containing a
-  remembered string long enough to search for (below). A number is
-  compared by value, so `8080`, `8080.0` and `"8080"` all match a
-  sensitive `8080`.
+- **By value.** Every value found under a mark (prior marks included), and
+  every value and default of a variable declared `sensitive`, is
+  remembered. Any string, map key or instance key that equals a
+  remembered string is masked, and so is one containing a remembered
+  string long enough to search for (below). A number is compared by
+  value, so `8080`, `8080.0` and `"8080"` all match a sensitive `8080`.
   This catches the copies providers make into attributes nothing marks,
   such as a computed `output` derived from a sensitive `input`.
 
-**A whole-marked container is masked, never remembered.** Where the mark
-of `true` falls on an object, map, list or set (at any depth, in a
-resource, an output or a variable), the whole container is masked by
-mark, and nothing inside it is remembered. Terraform carries a sensitive
-value's mark through every expression that uses it, so a copy of a marked
-scalar elsewhere in the plan is marked too; the by-value rule is a
-backstop for the scalars a provider copies unmarked, not for aggregates. A
-sensitive output holding a whole config map (host names, users, sizes)
-would otherwise turn every one of those names into a secret, and mask
-them wherever they appear. Marks whose shape disagrees with the value
-still remember what they mask, since which part they meant is unknown.
+**A whole-marked output is masked, and nothing inside it is remembered.**
+Where an output's mark falls on a whole object, map, list or set, or its
+marks disagree with its shape, the output is masked by mark, but its keys
+and leaves are not remembered for by-value matching; only a scalar output
+is. An output is derived from values elsewhere in the plan, and a
+sensitive source there is remembered where it is, so the output's own
+leaves add little. Remembering them would turn every name in a sensitive
+config map (host names, users, sizes) into a secret, masked wherever it
+appears. Resources and sensitive variables are not read that way: a
+provider's mark on a whole map or set, and a variable's object, map or
+list value and default, are remembered leaf by leaf and key by key,
+since they are sometimes the only place a secret appears.
 
 A remembered string masks the strings containing it when it is
 **secret-shaped and 6 characters or more**, or **any shape and 16 or
@@ -426,10 +426,9 @@ What it cannot catch:
 - a secret embedded in a longer string when it is under 6 characters, or a
   plain name under 16: only a string equal to it is masked;
 - a secret embedded in a name: names are never masked by value;
-- a secret inside a whole-marked container, copied unmarked somewhere
-  else: only a scalar's own mark makes it remembered. A copy Terraform
-  made carries its own mark; a provider's unmarked copy of one leaf of a
-  marked aggregate does not, and shows;
+- a secret inside a whole-marked output, copied unmarked somewhere else:
+  an output's container is masked but not remembered, so only its source,
+  where it is marked or declared sensitive, masks the copy;
 - a map key, unless the whole map is marked: a mark on a value does not
   mark its key;
 - a value passed to a child module's variable declared `sensitive`: the

@@ -31,6 +31,11 @@
               ]
             }
           },
+          "for_each_expression": {
+            "references": [
+              "local.servers"
+            ]
+          },
           "module": {
             "resources": [
               {
@@ -69,7 +74,7 @@
         "server_configs": {
           "expression": {
             "references": [
-              "var.servers"
+              "local.servers"
             ]
           },
           "sensitive": true
@@ -90,39 +95,11 @@
           "provider_config_key": "terraform",
           "schema_version": 0,
           "type": "terraform_data"
-        },
-        {
-          "address": "terraform_data.configs",
-          "expressions": {
-            "input": {
-              "references": [
-                "var.servers"
-              ]
-            }
-          },
-          "mode": "managed",
-          "name": "configs",
-          "provider_config_key": "terraform",
-          "schema_version": 0,
-          "type": "terraform_data"
         }
       ],
       "variables": {
         "password": {
           "default": "SENSITIVE-CANARY-10",
-          "sensitive": true
-        },
-        "servers": {
-          "default": {
-            "a.example": {
-              "size": "g6-standard-2",
-              "user": "admin"
-            },
-            "b.example": {
-              "size": "g6-nanode-1",
-              "user": "deploy"
-            }
-          },
           "sensitive": true
         }
       }
@@ -278,31 +255,6 @@
             },
             "triggers_replace": null
           }
-        },
-        {
-          "address": "terraform_data.configs",
-          "mode": "managed",
-          "name": "configs",
-          "provider_name": "terraform.io/builtin/terraform",
-          "schema_version": 0,
-          "sensitive_values": {
-            "input": true,
-            "output": {}
-          },
-          "type": "terraform_data",
-          "values": {
-            "input": {
-              "a.example": {
-                "size": "g6-standard-2",
-                "user": "admin"
-              },
-              "b.example": {
-                "size": "g6-nanode-1",
-                "user": "deploy"
-              }
-            },
-            "triggers_replace": null
-          }
         }
       ]
     }
@@ -405,45 +357,6 @@
       "type": "terraform_data"
     },
     {
-      "address": "terraform_data.configs",
-      "change": {
-        "actions": [
-          "create"
-        ],
-        "after": {
-          "input": {
-            "a.example": {
-              "size": "g6-standard-2",
-              "user": "admin"
-            },
-            "b.example": {
-              "size": "g6-nanode-1",
-              "user": "deploy"
-            }
-          },
-          "triggers_replace": null
-        },
-        "after_sensitive": {
-          "input": true,
-          "output": {}
-        },
-        "after_unknown": {
-          "id": true,
-          "input": {
-            "a.example": {},
-            "b.example": {}
-          },
-          "output": true
-        },
-        "before": null,
-        "before_sensitive": false
-      },
-      "mode": "managed",
-      "name": "configs",
-      "provider_name": "terraform.io/builtin/terraform",
-      "type": "terraform_data"
-    },
-    {
       "address": "module.hosts[\"a.example\"].terraform_data.this",
       "change": {
         "actions": [
@@ -517,18 +430,6 @@
   "variables": {
     "password": {
       "value": "SENSITIVE-CANARY-10"
-    },
-    "servers": {
-      "value": {
-        "a.example": {
-          "size": "g6-standard-2",
-          "user": "admin"
-        },
-        "b.example": {
-          "size": "g6-nanode-1",
-          "user": "deploy"
-        }
-      }
     }
   }
 }

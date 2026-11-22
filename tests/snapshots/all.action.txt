@@ -1,4 +1,4 @@
-create  +17 outputs=5
+create  +16 outputs=5
 ├── empty_unknown  +3 outputs=2  [created, empty_content, pending,
 │                                 output.empty_out, output.unknown_out]
 ├── every_action  +1  [created]
@@ -11,7 +11,7 @@ create  +17 outputs=5
 │       ├── a.example  [data]
 │       └── b.example  [data]
 ├── sensitive  +1  [created]
-└── whole_marks  +4 outputs=1  [accounts, configs, output.server_configs]
+└── whole_marks  +3 outputs=1  [accounts, output.server_configs]
     └── hosts
         ├── a.example  [this]
         └── b.example  [this]
@@ -44,5 +44,5 @@ forget  forget=1
 └── forget_import  forget=1  [forgotten]
 
 Summary: 1 failed (broken);
-         7 with changes (+17 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         7 with changes (+16 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=6);
          1 clean (no_changes)

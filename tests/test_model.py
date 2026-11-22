@@ -1443,26 +1443,25 @@ def test_parse_address_splits_module_resource_and_key():
             model.parse_address(bad)
 
 
-# --- whole-marked containers (#31) -----------------------------------------
+# --- whole-marked outputs (#31) -------------------------------------------
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-def test_a_whole_marked_container_masks_but_collects_nothing(tool):
+def test_a_whole_marked_output_masks_but_collects_nothing(tool):
     data = raw("whole_marks", tool)
     config = built("whole_marks", tool, data)
     changes = by_address(config)
 
-    # Positive control: the output and the variable hold the keys, users and
-    # sizes under a mark of true on the whole map.
-    servers = data["variables"]["servers"]["value"]
-    assert set(servers) == {"a.example", "b.example"}
-    assert data["output_changes"]["server_configs"]["after_sensitive"] is True
-    assert changes["terraform_data.configs"].after["input"] == MASK
+    # Positive control: the output holds the keys, users and sizes under a
+    # mark of true on the whole map.
+    change = data["output_changes"]["server_configs"]
+    assert change["after_sensitive"] is True
+    assert set(change["after"]) == {"a.example", "b.example"}
 
     [output] = config.outputs
     assert output.after == MASK
 
-    # Their leaves were not collected, so the same names elsewhere show.
+    # Its leaves were not collected, so the same names elsewhere show.
     for key in ("a.example", "b.example"):
         address = changes[f'module.hosts["{key}"].terraform_data.this'].address
         assert address.module == (("hosts", key),)
@@ -1487,53 +1486,95 @@ def test_a_whole_marked_container_masks_but_collects_nothing(tool):
     ]
 
 
+def _with_output(data: dict, after, after_sensitive) -> dict:
+    data["output_changes"] = {
+        "configs": {
+            "actions": ["create"],
+            "after": after,
+            "after_sensitive": after_sensitive,
+            "after_unknown": False,
+        }
+    }
+    return data
+
+
 @pytest.mark.parametrize(
-    ("marks", "copy_masked"),
+    ("value", "marks"),
     [
-        ({"m": True}, False),
-        ({"m": {"pw": True}}, True),
-        ({"l": True}, False),
-        ({"l": [True]}, True),
-        ({"o": {"deeper": True}}, False),
+        ({"a.example": {"user": "admin"}}, True),
+        ({"a.example": {"user": "admin"}}, [True]),
+        ([{"user": "admin"}], {"a.example": True}),
+        ([{"user": "admin"}, {"user": "admin"}], [True]),
     ],
+    ids=["whole", "list-marks-on-map", "map-marks-on-list", "short-marks"],
 )
-def test_only_a_scalar_under_a_mark_is_collected(marks, copy_masked):
+def test_an_output_masked_whole_collects_no_container(value, marks):
+    # A mark of true, and marks whose shape disagrees with the value, both
+    # mask the container whole; neither collects it.
+    data = _with_output(
+        _synthetic({"user": "admin", "host": "a.example"}, {}), value, marks
+    )
+    config = build_config(Plan("x", data))
+
+    assert config.outputs[0].after == MASK
+    assert config.changes[0].after == {"user": "admin", "host": "a.example"}
+
+
+def test_a_scalar_output_marked_whole_is_still_collected():
+    data = _with_output(
+        _synthetic({"copy": "hunter22", "url": "https://u:hunter22@h/"}, {}),
+        "hunter22",
+        True,
+    )
+
+    assert _after(data) == {"copy": MASK, "url": MASK}
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [{"m": True}, {"m": {"pw": True}}, {"l": True}, {"o": {"deeper": True}}],
+)
+def test_a_resource_collects_every_container_it_marks(marks):
     after = {
         "m": {"pw": "hunter22"},
         "l": ["hunter22"],
         "o": {"deeper": {"pw": "hunter22"}},
         "copy": "hunter22",
     }
-    masked = _after(_synthetic(after, marks))
 
-    assert (masked["copy"] == MASK) is copy_masked
+    assert _after(_synthetic(after, marks))["copy"] == MASK
 
 
-def test_a_sensitive_variable_is_collected_only_when_it_is_a_scalar():
-    data = _synthetic({"a": "scalar-secret-1", "b": "object-secret-1"}, {})
-    data["variables"] = {
-        "s": {"value": "scalar-secret-1"},
-        "o": {"value": {"pw": "object-secret-1"}},
-    }
+def test_a_set_marked_whole_collects_its_tokens():
+    # cty cannot mark one element of a set, so a provider marks it whole;
+    # the computed copy of one element is unmarked.
+    token = "tok3n-0123456789"
+    after = _after(
+        _synthetic({"x": ["plain", token], "computed": f"Bearer {token}"}, {"x": True})
+    )
+
+    assert after == {"x": MASK, "computed": MASK}
+
+
+def test_an_object_variables_secret_is_masked_wherever_it_appears():
+    data = _synthetic(
+        {
+            "a": "object-secret-1",
+            "url": "https://u:object-secret-1@db/app",
+            "k": {"object-secret-1": "v"},
+        },
+        {},
+    )
+    data["variables"] = {"o": {"value": {"pw": "object-secret-1"}}}
+    data["configuration"]["root_module"]["variables"] = {"o": {"sensitive": True}}
+
+    assert _after(data) == {"a": MASK, "url": MASK, "k": {f"{MASK}#1": "v"}}
+
+
+def test_a_container_default_of_a_sensitive_variable_is_collected():
+    data = _synthetic({"a": "default-secret-9"}, {})
     data["configuration"]["root_module"]["variables"] = {
-        "s": {"sensitive": True},
-        "o": {"sensitive": True},
+        "o": {"sensitive": True, "default": ["default-secret-9"]}
     }
 
-    assert _after(data) == {"a": MASK, "b": "object-secret-1"}
-
-
-def test_a_whole_marked_output_map_collects_nothing():
-    data = _synthetic({"host": "a.example"}, {})
-    data["output_changes"] = {
-        "configs": {
-            "actions": ["create"],
-            "after": {"a.example": {"user": "admin"}},
-            "after_sensitive": True,
-            "after_unknown": False,
-        }
-    }
-    config = build_config(Plan("x", data))
-
-    assert config.outputs[0].after == MASK
-    assert config.changes[0].after == {"host": "a.example"}
+    assert _after(data) == {"a": MASK}

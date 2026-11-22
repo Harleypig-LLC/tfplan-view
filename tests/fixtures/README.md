@@ -106,8 +106,8 @@ path in `after_unknown`; it is never a `null` in `after`.
   imported, and `keepers` forces a replace.
 
 **`ordinary`** — ordinary values under a sensitive mark, as a real
-provider keeps them (#29). A sensitive object variable holds
-`terraform_data`, `data`, `modules`, `hosts`, `input` and `example`, and is
+provider keeps them (#29). A sensitive variable holds `terraform_data`,
+`data`, `modules`, `hosts`, `input` and `example` beside canary 9, and is
 passed whole into `module.modules`, a `for_each` over `a.example` and
 `b.example`. Each ordinary value equals or is inside a resource type, a
 resource or module name, an output name, an attribute name or an instance
@@ -116,19 +116,19 @@ create, as stage1 is empty:
 
 - `module.modules["a.example"].terraform_data.data` and its `b.example`
   twin — `input.settings` is marked whole.
-- `terraform_data.copy` — `input.url` holds canary 9, a scalar sensitive
-  variable, inside a longer string, made `nonsensitive`, so nothing marks
-  it and only the substring rule masks it; `input.plain` is made of the
-  ordinary values and must show.
+- `terraform_data.copy` — `input.url` holds canary 9 inside a longer
+  string, made `nonsensitive`, so nothing marks it and only the substring
+  rule masks it; `input.plain` is made of the ordinary values and must
+  show.
 - outputs `hosts` (a map keyed by instance key) and `modules` (the keys).
 
-**`whole_marks`** — whole-marked containers (#31), as a servers config's
-`server_configs` output is. A sensitive object variable `servers` maps
-`a.example` and `b.example` to a user and a size; a scalar sensitive
-variable `password` holds canary 10. Everything is a create:
+**`whole_marks`** — a whole-marked output (#31), as a servers config's
+`server_configs` output is. A local `servers` maps `a.example` and
+`b.example` to a user and a size, and a sensitive variable `password`
+holds canary 10. Everything is a create:
 
-- `output.server_configs` and `terraform_data.configs` — the whole map,
-  marked `true` as a whole.
+- `output.server_configs` — the whole map, declared `sensitive`, so its
+  mark is `true` as a whole.
 - `module.hosts["a.example"].terraform_data.this` and its `b.example`
   twin — the same keys as `for_each` keys; `input.user` is `admin`, and
   `input.password` (canary 10) is marked on its own.
@@ -136,8 +136,8 @@ variable `password` holds canary 10. Everything is a create:
   `input.login` with canary 10 inside a longer string, made
   `nonsensitive`.
 
-None of the keys, users or sizes may be masked; the map, the password and
-its unmarked copy must be.
+None of the keys, users or sizes may be masked; the output, the password
+and its unmarked copy must be.
 
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.

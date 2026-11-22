@@ -2,7 +2,6 @@
 │ CONFIG      │ ACTION │ TYPE           │ ADDRESS                     │ DETAIL │
 ├─────────────┼────────┼────────────────┼─────────────────────────────┼────────┤
 │ whole_marks │ create │ terraform_data │ terraform_data.accounts     │        │
-│ whole_marks │ create │ terraform_data │ terraform_data.configs      │        │
 │ whole_marks │ create │ terraform_data │ module.hosts["a.example"].  │        │
 │             │        │                │ terraform_data.this         │        │
 │ whole_marks │ create │ terraform_data │ module.hosts["b.example"].  │        │
@@ -10,4 +9,4 @@
 │ whole_marks │ create │                │ output.server_configs       │        │
 └─────────────┴────────┴────────────────┴─────────────────────────────┴────────┘
 
-Summary: 0 failed; 1 with changes (+4 outputs=1); 0 clean
+Summary: 0 failed; 1 with changes (+3 outputs=1); 0 clean
