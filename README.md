@@ -40,7 +40,7 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--no-color] [--ascii]
+            [--interactive] [--explain-masking] [--no-color] [--ascii]
             [--no-wrap | --width N] SOURCE...
 ```
 
@@ -64,6 +64,11 @@ switch grouping and detail; see [`docs/interactive.md`](docs/interactive.md).
 It shows the tree only, so `--interactive --format table` is a usage
 error. Without the `tui` extra it exits 2 and names the command that
 installs it. The plans are read first, so unreadable input still exits 1.
+
+`--explain-masking` adds a section after the output listing everything
+that was masked, the rule that masked it, and where the matching secret
+was found; see [What is masked](#what-is-masked). It follows the printed
+output, so `--interactive --explain-masking` is a usage error.
 
 | `SOURCE` | Meaning |
 |----------|---------|
@@ -95,8 +100,8 @@ Exit 1 covers a missing or unreadable file, a saved plan file, a file that
 is not JSON or not a plan, a `DIR` that is missing or holds no plans, and a
 `DIR` holding both `<name>.json` and `<name>.failed`. Exit 2 covers a
 malformed `SOURCE`, an unknown option or value, a config name given
-twice, `--interactive` with `--format table`, and `--interactive`
-without the `tui` extra.
+twice, `--interactive` with `--format table` or `--explain-masking`, and
+`--interactive` without the `tui` extra.
 
 A wrapper typically writes one plan per config into a temporary directory
 and hands that over:
@@ -340,12 +345,63 @@ plans:
   says is unknown under it is reduced to one true or false.
 - **By value.** Every value found under a mark (prior marks included), and
   every value and default of a variable declared `sensitive`, is
-  remembered. Any string, map key, address or attribute name that equals a
-  remembered string is masked, and so is any string containing one 6
-  characters or longer. A number is compared by value, so `8080`, `8080.0`
-  and `"8080"` all match a sensitive `8080`. This catches the copies
-  providers make into attributes nothing marks, such as a computed `output`
-  derived from a sensitive `input`.
+  remembered. Any string, map key or instance key that equals a
+  remembered string is masked, and so is one containing a remembered
+  string long enough to search for (below). A number is compared by
+  value, so `8080`, `8080.0` and `"8080"` all match a sensitive `8080`.
+  This catches the copies providers make into attributes nothing marks,
+  such as a computed `output` derived from a sensitive `input`.
+
+A remembered string masks the strings containing it when it is
+**secret-shaped and 6 characters or more**, or **any shape and 16 or
+more**. It is secret-shaped when it holds a digit, any character other
+than a letter or `. _ / -` (`!`, `:`, `=`, `+`, a space), or mixed case
+inside a run of letters (base64). So `Pa55w0rd!xyz` inside
+`postgres://app:Pa55w0rd!xyz@db/app` is masked, and so is the lower-case
+passphrase `correcthorsebatterystaple` inside a command. A **plain name**
+under 16 characters (`linode`, `harleydev.com`, `/etc/ssl/certs`) masks
+only a string or key equal to it, so an ordinary value a provider keeps
+under a mark does not blank every string it occurs in.
+
+**Names are never masked by value.** A resource type or name, a module
+name, an output name, an action and a resource's top-level attribute
+names come from configuration, not from data, and Terraform marks none of
+them. A nested attribute name is not exempt: the plan does not say which
+keys below the top level are schema attributes and which are map keys,
+so every deeper key takes the by-value rule.
+
+An **instance key** (`for_each` or `count`) is data, and takes the
+by-value rule. A masked key is `(sensitive)#1`, `(sensitive)#2`,
+numbered by first appearance in the plan so that one key reads the same
+in every address, and the address reads
+`module.servers[(sensitive)#1].linode_instance.this`. A moved resource's
+previous address is parsed and its keys are masked the same way, with the
+same numbers, so it never shows a key the current address masks. One that
+does not parse is masked whole.
+
+A mask is always bare and a plan string always quoted, so a mask never
+reads as a plan value or key spelling `(sensitive)`.
+
+`--explain-masking` lists every mask, one entry each, wrapped like the
+rest of the output:
+
+```text
+Masked:
+  s: terraform_data.copy value input.url: substring, collected from module.modules["a.example"].terraform_data.data after.input.settings (and 2 more)
+  s: module.modules["a.example"].terraform_data.data value input.settings: mark
+```
+
+Each entry is the config, what was masked (a `value`, a map `key`, an
+`instance key`, a `previous address` or a `deposed key`) and its path,
+then the rule: `mark`, `exact`, `substring`, or `unparsed` for a previous
+address masked whole. A by-value entry adds where the matching secret was
+first collected, as a resource's `before` or `after` path, an
+`output.<name>`, a `var.<name>` value or a module variable's `default`,
+and how many other places held it (a resource and path count once,
+before and after together). Addresses are always shown masked, including
+those of resources that do not change: their masked keys are listed too.
+It never shows the secret, its length or a hash of it; a map key on that
+path that would itself be masked is shown as `(sensitive)`.
 
 What it cannot catch:
 
@@ -353,8 +409,10 @@ What it cannot catch:
   somewhere unmarked: neither is remembered, since every plan is full of
   them. Where they are marked they are masked;
 - a secret transformed before it is copied (upper-cased, base64-encoded,
-  hashed, split), or a secret under 6 characters embedded in a longer
-  string;
+  hashed, split);
+- a secret embedded in a longer string when it is under 6 characters, or a
+  plain name under 16: only a string equal to it is masked;
+- a secret embedded in a name: names are never masked by value;
 - a map key, unless the whole map is marked: a mark on a value does not
   mark its key;
 - a value passed to a child module's variable declared `sensitive`: the
@@ -362,6 +420,12 @@ What it cannot catch:
   module propagates, and the variable's default, protect it;
 - a secret that the provider and the plan never mark and no sensitive
   variable carries.
+
+The flip side is that an ordinary value under a mark still masks every
+value and key equal to it, and every value and key containing it when it
+is secret-shaped: `linode/grub2` beside a password masks any string
+holding it, and a host's own label kept under a mark masks that host's
+`for_each` key. `--explain-masking` shows which marked path it came from.
 
 ## Container
 

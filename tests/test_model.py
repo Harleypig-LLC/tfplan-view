@@ -502,6 +502,50 @@ def test_by_value_masks_a_string_containing_a_long_secret():
     assert after == {"pw": MASK, "url": MASK, "x": "plain"}
 
 
+def test_a_short_password_inside_a_connection_string_is_masked():
+    secret = "SENSITIVE-CANARY-Pa55w0rd!xyz"[-12:]
+    dsn = f"postgres://app:{secret}@db/app"
+    after = _after(_synthetic({"pw": secret, "dsn": dsn}, {"pw": True}))
+
+    assert after == {"pw": MASK, "dsn": MASK}
+
+
+def test_a_lower_case_passphrase_inside_a_command_is_masked():
+    secret = "correcthorsebatterystaple"
+    command = f"mysql --password={secret} -e 'select 1'"
+    after = _after(_synthetic({"pw": secret, "cmd": command}, {"pw": True}))
+
+    assert len(secret) == 25 and not model.secret_shaped(secret)
+    assert after == {"pw": MASK, "cmd": MASK}
+
+
+def test_a_plain_name_under_sixteen_characters_masks_equal_leaves_only():
+    after = _after(
+        _synthetic(
+            {
+                "host": "harleydev.com",
+                "copy": "harleydev.com",
+                "url": "https://harleydev.com/",
+            },
+            {"host": True},
+        )
+    )
+
+    assert after == {"host": MASK, "copy": MASK, "url": "https://harleydev.com/"}
+
+
+def test_a_plain_name_of_sixteen_characters_masks_strings_containing_it():
+    name = "us-central.linodeobjects.com"
+    after = _after(
+        _synthetic(
+            {"host": name, "copy": name, "url": f"https://{name}/bucket"},
+            {"host": True},
+        )
+    )
+
+    assert after == {"host": MASK, "copy": MASK, "url": MASK}
+
+
 def test_a_short_secret_masks_whole_leaves_only():
     after = _after(
         _synthetic({"pin": "4821", "a": "4821", "b": "x4821x"}, {"pin": True})
@@ -525,6 +569,12 @@ def test_a_long_sensitive_number_masks_strings_containing_it():
     after = _after(_synthetic({"n": 123456, "t": "id-123456"}, {"n": True}))
 
     assert after == {"n": MASK, "t": MASK}
+
+
+def test_a_sensitive_number_under_six_digits_masks_equal_values_only():
+    after = _after(_synthetic({"n": 12345, "o": "12345", "t": "id-12345"}, {"n": True}))
+
+    assert after == {"n": MASK, "o": MASK, "t": "id-12345"}
 
 
 def test_a_sensitive_number_under_three_digits_is_not_collected():
@@ -567,12 +617,14 @@ def test_two_masked_keys_stay_distinct_in_after_and_after_unknown():
     change = _change(
         _synthetic(
             {
-                "a": "alpha-secret",
-                "b": "bravo-secret",
-                "m": {"x-bravo-secret": "known", "x-alpha-secret": "known"},
+                "a": "alpha-secret-0001",
+                "b": "bravo-secret-0002",
+                "m": {"x-bravo-secret-0002": "known", "x-alpha-secret-0001": "known"},
             },
             {"a": True, "b": True},
-            after_unknown={"m": {"x-alpha-secret": False, "x-bravo-secret": True}},
+            after_unknown={
+                "m": {"x-alpha-secret-0001": False, "x-bravo-secret-0002": True}
+            },
         )
     )
 
@@ -754,7 +806,7 @@ def test_a_malformed_module_address_names_the_entry_and_chains_nothing():
 def test_a_value_our_model_refuses_is_an_input_error(monkeypatch):
     # A plan value that validates as JSON but not as our model, forced here
     # because the plan side already refuses everything our models would.
-    monkeypatch.setattr(model._Secrets, "view", lambda self, *a: (object(), {}))
+    monkeypatch.setattr(model._Secrets, "view", lambda self, *a, **k: (object(), {}))
 
     with pytest.raises(InputError, match=r"^x: resource_changes\[0\]: cannot be"):
         build_config(Plan("x", _synthetic({"a": "b"}, {})))
@@ -995,3 +1047,397 @@ def test_the_marker_survives_a_dump_as_plain_text():
 
     assert MASK in json.dumps(dumped)
     assert config == built("sensitive")
+
+
+# --- identifiers and keys (#29) --------------------------------------------
+
+# Every ordinary value the `ordinary` case holds under a mark, each equal to
+# or inside an identifier or key elsewhere in its plan.
+ORDINARY = {"terraform_data", "data", "modules", "hosts", "input", "example"}
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_ordinary_values_under_a_mark_mask_no_identifier_or_key(tool):
+    data = raw("ordinary", tool)
+    config = built("ordinary", tool, data)
+
+    # Positive control: the plan marks the object that holds them, and the
+    # old 6-character substring rule would have matched "example".
+    marked = [e["change"]["after_sensitive"]["input"] for e in data["resource_changes"]]
+    assert {"settings": True} in marked
+    assert set(data["variables"]["settings"]["value"].values()) >= ORDINARY
+
+    for change in config.changes:
+        assert change.address.type == "terraform_data"
+        assert change.address.name in ("copy", "data")
+        assert change.address.full in {e["address"] for e in data["resource_changes"]}
+        assert "input" in change.after
+
+        for name, key in change.address.module:
+            assert name == "modules"
+            assert key in ("a.example", "b.example")
+            assert not isinstance(key, Masked)
+
+    assert {o.name for o in config.outputs} == {"hosts", "modules"}
+    assert config.outputs[0].after == {
+        "a.example": "a.example",
+        "b.example": "b.example",
+    }
+
+    copy_ = by_address(config)["terraform_data.copy"]
+    assert copy_.after["input"]["plain"] == "terraform_data-modules-example"
+
+    # The canary is still masked: by mark, and by substring in the unmarked
+    # copy inside a longer string.
+    assert CANARY in json.dumps(data)
+    assert CANARY not in serialised(config)
+    assert isinstance(copy_.after["input"]["url"], Masked)
+
+    rules = {(note.item, note.rule) for note in config.masking}
+    assert ("terraform_data.copy", model.Rule.SUBSTRING) in rules
+
+
+def _entry(address, module_address=None, index=None, actions=("create",), **extra):
+    rest = address[len(module_address) + 1 :] if module_address else address
+    type_, name = rest.split("[")[0].split(".")[-2:]
+    change = {
+        "actions": list(actions),
+        "before": None,
+        "after": {"v": "plain"},
+        "before_sensitive": False,
+        "after_sensitive": {},
+        "after_unknown": {},
+    }
+
+    return {
+        "address": address,
+        "module_address": module_address,
+        "mode": "managed",
+        "type": type_,
+        "name": name,
+        "index": index,
+        "change": change,
+        **extra,
+    }
+
+
+def _with_entries(secret_values, *entries) -> dict:
+    """A plan whose first entry marks ``secret_values``, then ``entries``."""
+    data = _synthetic(secret_values, dict.fromkeys(secret_values, True))
+    data["resource_changes"] += list(entries)
+
+    return data
+
+
+def test_identifiers_are_never_masked_by_value():
+    data = _with_entries(
+        {
+            "t": "linode_instance",
+            "n": "this",
+            "m": "servers",
+            "o": "hosts",
+            "a": "input",
+            "act": "update",
+            "long": "linode_instance_config_interface",
+            # Secret-shaped and inside a name below: the substring rule
+            # would take it, and must not.
+            "inside": "erver01a",
+        },
+        _entry(
+            'module.servers["h"].linode_instance.server01a',
+            module_address='module.servers["h"]',
+            actions=("update",),
+        ),
+    )
+    entry = data["resource_changes"][1]["change"]
+    entry["before"], entry["after"] = {"input": "old"}, {"input": "new"}
+    data["output_changes"] = {
+        "hosts": {"actions": ["create"], "after": "x", "after_unknown": False}
+    }
+
+    config = build_config(Plan("x", data))
+    change = by_address(config)['module.servers["h"].linode_instance.server01a']
+
+    assert change.address.type == "linode_instance"
+    assert change.address.name == "server01a"
+    assert change.address.module == (("servers", "h"),)
+    assert change.actions == ("update",)
+    assert change.changed == ("input",)
+    assert list(change.after) == ["input"]
+    assert [o.name for o in config.outputs] == ["hosts"]
+
+
+def test_an_instance_key_is_masked_by_the_value_rule():
+    data = _with_entries(
+        {
+            "label": "a.example",
+            "part": "example",
+            "token": "TOKEN-0123456789ab",
+            "n": 100,
+        },
+        _entry(
+            'module.m["a.example"].x_thing.b',
+            module_address='module.m["a.example"]',
+        ),
+        _entry(
+            'module.m["b.example"].x_thing.c', module_address='module.m["b.example"]'
+        ),
+        _entry("x_thing.d[100]", index=100),
+        _entry('x_thing.e["a.example"]', index="a.example"),
+        _entry('x_thing.f["k-TOKEN-0123456789ab"]', index="k-TOKEN-0123456789ab"),
+    )
+
+    changes = build_config(Plan("x", data)).changes
+    addresses = [change.address for change in changes[1:]]
+
+    # Numbered by first appearance, not by sorting the originals: sorted,
+    # 100 would be #1.
+    assert addresses[0].module == (("m", f"{MASK}#1"),)
+    assert addresses[0].full == f"module.m[{MASK}#1].x_thing.b"
+    assert addresses[2].index == f"{MASK}#2"
+    assert addresses[3].index == f"{MASK}#1"
+
+    # "example" is a plain name under 16 characters: equal keys only.
+    assert addresses[1].module == (("m", "b.example"),)
+    assert addresses[1].full == 'module.m["b.example"].x_thing.c'
+
+    # A key embedding a secret-shaped value is masked by substring.
+    assert addresses[4].index == f"{MASK}#3"
+    assert addresses[4].full == f"x_thing.f[{MASK}#3]"
+    assert all(
+        isinstance(key, Masked)
+        for key in (addresses[0].module[0][1], addresses[2].index)
+    )
+
+
+def _moved(previous: str) -> dict:
+    return _entry(
+        'x_thing.new["k"]', index="k", actions=("no-op",), previous_address=previous
+    )
+
+
+@pytest.mark.parametrize(
+    ("previous", "shown"),
+    [
+        ('x_thing.old["a.example"]', f"x_thing.old[{MASK}#1]"),
+        (
+            'module.m["a.example"].data.x_thing.old',
+            f"module.m[{MASK}#1].data.x_thing.old",
+        ),
+        ('x_thing.old["k-TOKEN-0123456789ab"]', f"x_thing.old[{MASK}#1]"),
+        (
+            'module.m["8080"].x_thing.old[8080]',
+            f"module.m[{MASK}#1].x_thing.old[{MASK}#2]",
+        ),
+        ('x_thing.old["b.example"]', 'x_thing.old["b.example"]'),
+        ("x_thing.old", "x_thing.old"),
+    ],
+)
+def test_a_previous_address_masks_its_keys_as_an_address_does(previous, shown):
+    secrets = {"label": "a.example", "token": "TOKEN-0123456789ab", "port": 8080}
+    config = build_config(Plan("x", _with_entries(secrets, _moved(previous))))
+
+    [move] = [c for c in config.changes if c.action == Action.MOVE]
+
+    assert move.previous_address == shown
+
+    parts = [n.part for n in config.masking if n.item == move.address.full]
+    assert parts == ["previous address"] * shown.count(MASK)
+
+
+def test_a_previous_address_never_shows_a_key_the_current_one_masks():
+    move = _entry(
+        'x_thing.new["a.example"]',
+        index="a.example",
+        actions=("no-op",),
+        previous_address='x_thing.old["a.example"]',
+    )
+    [_, change] = build_config(
+        Plan("x", _with_entries({"label": "a.example"}, move))
+    ).changes
+
+    assert change.address.index == f"{MASK}#1"
+    assert change.previous_address == f"x_thing.old[{MASK}#1]"
+
+
+def test_a_previous_address_that_does_not_parse_is_masked_whole():
+    config = build_config(Plan("x", _with_entries({}, _moved("not an address"))))
+    [move] = [c for c in config.changes if c.action == Action.MOVE]
+
+    assert move.previous_address == MASK
+    assert isinstance(move.previous_address, Masked)
+    assert [n.rule for n in config.masking] == [model.Rule.UNPARSED]
+
+
+@pytest.mark.parametrize(
+    ("text", "shaped"),
+    [
+        ("SENSITIVE-CANARY-1", True),
+        ("Pa55w0rd!xyz", True),
+        ("hunter22", True),
+        ("linode/grub2", True),
+        ("ghp_0123456789abcdefABCD", True),
+        ("QWxhZGRpbjpvcGVuU2VzYW1l", True),
+        ("correct horse battery", True),
+        ("1234567890", True),
+        ("linode", False),
+        ("harleydev.com", False),
+        ("correcthorsebatterystaple", False),
+        ("us-central.linodeobjects.com", False),
+        ("/etc/ssl/certs/ca-certificates.crt", False),
+        ("LINODE_INSTANCE_CONFIG", False),
+        ("Linode.Instance-Config", False),
+        ("----------------", False),
+    ],
+)
+def test_secret_shaped(text, shaped):
+    assert model.secret_shaped(text) is shaped
+
+
+@pytest.mark.parametrize(
+    ("text", "eligible"),
+    [
+        ("hunter", False),
+        ("hunt3r", True),
+        ("hunt3", False),
+        ("Pa55w0rd!xyz", True),
+        ("linode", False),
+        ("harleydev.com", False),
+        ("abcdefghijklmno", False),
+        ("abcdefghijklmnop", True),
+        ("correcthorsebatterystaple", True),
+    ],
+)
+def test_substring_eligible(text, eligible):
+    assert model.substring_eligible(text) is eligible
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["a.example", 'q"uote', "back\\slash", "new\nline", "${tmpl}", "%{dir}", "é‮"],
+)
+def test_hcl_quote_is_the_inverse_of_the_address_parser(key):
+    quoted = model._hcl_quote(key)
+
+    assert model._hcl_string(quoted, 0) == (key, len(quoted))
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("case", CASES)
+def test_a_rebuilt_address_reads_as_the_tool_printed_it(case, tool):
+    for entry in raw(case, tool)["resource_changes"]:
+        path = parse_module_path(entry.get("module_address"))
+        text = model._format_address(
+            path, entry["mode"], entry["type"], entry["name"], entry.get("index")
+        )
+
+        assert text == entry["address"]
+
+
+# --- masking notes (#29) ---------------------------------------------------
+
+
+def test_every_mask_is_noted_with_its_rule_and_never_its_value():
+    secret = "hunter22-hunter22"
+    data = _synthetic(
+        {
+            "pw": secret,
+            "copy": secret,
+            "url": f"https://{secret}@h/",
+            "tags": {secret: "v"},
+            "pin": "4821",
+        },
+        {"pw": True, "pin": True},
+    )
+
+    notes = build_config(Plan("x", data)).masking
+    found = {(n.part, n.path, n.rule) for n in notes}
+
+    assert found == {
+        ("value", ("pw",), model.Rule.MARK),
+        ("value", ("pin",), model.Rule.MARK),
+        ("value", ("copy",), model.Rule.EXACT),
+        ("value", ("url",), model.Rule.SUBSTRING),
+        ("key", ("tags", f"{MASK}#1"), model.Rule.EXACT),
+    }
+
+    by_value = [n for n in notes if n.rule != model.Rule.MARK]
+    assert all(
+        n.source == model.Origin(item="x_thing.a", side="after", path=("pw",))
+        for n in by_value
+    )
+    assert secret not in json.dumps([n.model_dump() for n in notes])
+
+
+def test_a_note_source_masks_a_secret_key_on_its_path():
+    secret = "hunter22-hunter22"
+    data = _synthetic(
+        {"pw": secret, "m": {secret: "also-secret-value"}, "copy": "also-secret-value"},
+        {"pw": True, "m": {secret: True}},
+    )
+
+    notes = build_config(Plan("x", data)).masking
+    [copy_note] = [n for n in notes if n.path == ("copy",)]
+    assert copy_note.source is not None
+
+    assert copy_note.source.path == ("m", MASK)
+    assert isinstance(copy_note.source.path[1], Masked)
+    assert secret not in json.dumps([n.model_dump() for n in notes])
+
+
+def test_a_note_counts_the_other_places_its_secret_was_collected():
+    data = _synthetic(
+        {"a": "shared-secret", "b": "shared-secret", "c": "shared-secret"},
+        {"a": True, "b": True},
+    )
+    data["variables"] = {"v": {"value": "shared-secret"}}
+    data["configuration"]["root_module"]["variables"] = {"v": {"sensitive": True}}
+
+    [note] = [n for n in build_config(Plan("x", data)).masking if n.path == ("c",)]
+    assert note.source is not None
+
+    assert note.source.path == ("a",)
+    assert note.more == 2
+
+
+def test_a_note_counts_places_not_sides():
+    data = _synthetic({"a": "shared-secret", "c": "shared-secret"}, {"a": True})
+    change = data["resource_changes"][0]["change"]
+    change["before"], change["before_sensitive"] = {"a": "shared-secret"}, {"a": True}
+    change["actions"] = ["update"]
+
+    [note] = [n for n in build_config(Plan("x", data)).masking if n.path == ("c",)]
+
+    # Before and after at one path are one place.
+    assert note.more == 0
+
+
+def test_a_dropped_entry_with_a_masked_key_is_noted():
+    dropped = _entry(
+        'x_thing.quiet["a.example"]', index="a.example", actions=("no-op",)
+    )
+    config = build_config(Plan("x", _with_entries({"label": "a.example"}, dropped)))
+
+    assert [c.address.full for c in config.changes] == ["x_thing.a"]
+    assert [(n.item, n.part) for n in config.masking if n.rule != model.Rule.MARK] == [
+        (f"x_thing.quiet[{MASK}#1]", "instance key")
+    ]
+
+
+def test_an_address_our_model_refuses_is_an_input_error(monkeypatch):
+    monkeypatch.setattr(model, "_shown_key", lambda key, keys: object())
+
+    with pytest.raises(InputError, match=r"^x: resource_changes\[0\]: cannot be"):
+        build_config(Plan("x", _synthetic({"a": "b"}, {})))
+
+
+def test_parse_address_splits_module_resource_and_key():
+    assert model.parse_address('module.a["k"].module.b[0].data.x_thing.c["i"]') == (
+        (("a", "k"), ("b", 0)),
+        "data.x_thing.c",
+        "i",
+    )
+
+    for bad in ("module.a", "x_thing", 'x_thing.c["i"', "x_thing.c.d"):
+        with pytest.raises(ValueError):
+            model.parse_address(bad)

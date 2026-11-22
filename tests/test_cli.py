@@ -1,3 +1,4 @@
+import hashlib
 import io
 import subprocess
 import sys
@@ -617,3 +618,190 @@ def test_width_follows_the_terminal(monkeypatch):
     monkeypatch.setenv("COLUMNS", "132")
 
     assert output_width() == 132
+
+
+# --- --explain-masking (#29) -----------------------------------------------
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CANARY = "SENSITIVE-CANARY"
+SECRET = "SENSITIVE-CANARY-EXPLAIN-0001"
+
+# Short and long canaries the substring rule must still catch: a password
+# under 16 characters in a URL, a lower-case passphrase in a command, and a
+# token embedded in an instance key.
+PASSWORD = "Pa55w0rd!xyz"
+PASSPHRASE = "correcthorsebatterystaple"
+TOKEN = "tok3n-0123456789"
+
+
+def _canary_plan() -> dict:
+    return {
+        "format_version": "1.2",
+        "configuration": {"root_module": {}},
+        "resource_changes": [
+            {
+                "address": f'x_thing.db["k-{TOKEN}"]',
+                "mode": "managed",
+                "type": "x_thing",
+                "name": "db",
+                "index": f"k-{TOKEN}",
+                "change": {
+                    "actions": ["create"],
+                    "before": None,
+                    "after": {
+                        "secrets": {
+                            "pw": PASSWORD,
+                            "phrase": PASSPHRASE,
+                            "token": TOKEN,
+                        },
+                        "dsn": f"postgres://app:{PASSWORD}@db/app",
+                        "command": f"mysql --password={PASSPHRASE} -e 'select 1'",
+                    },
+                    "before_sensitive": False,
+                    "after_sensitive": {"secrets": True},
+                    "after_unknown": {},
+                },
+            }
+        ],
+    }
+
+
+def _explained_plan() -> dict:
+    """A plan whose secret is masked by every rule, as a value and as a key."""
+    return {
+        "format_version": "1.2",
+        "configuration": {"root_module": {}},
+        "resource_changes": [
+            {
+                "address": 'module.m["a.example"].x_thing.a',
+                "module_address": 'module.m["a.example"]',
+                "mode": "managed",
+                "type": "x_thing",
+                "name": "a",
+                "change": {
+                    "actions": ["create"],
+                    "before": None,
+                    "after": {
+                        "pw": SECRET,
+                        "label": "a.example",
+                        "copy": SECRET,
+                        "url": f"https://u:{SECRET}@h/",
+                        "tags": {SECRET: "v"},
+                    },
+                    "before_sensitive": False,
+                    "after_sensitive": {"pw": True, "label": True},
+                    "after_unknown": {},
+                },
+            }
+        ],
+    }
+
+
+def test_explain_masking_lists_each_mask_with_its_rule_and_source(capsys, write_plan):
+    path = write_plan("servers.json", _explained_plan())
+
+    status, out, _ = run(capsys, "--explain-masking", f"s={path}")
+
+    assert status == EXIT_OK
+    _, explained = out.split("\nMasked:\n")
+    address = "module.m[(sensitive)#1].x_thing.a"
+    source = f"collected from {address} after.pw"
+
+    assert explained.splitlines() == [
+        f"  s: {address} instance key [(sensitive)#1]: exact, "
+        f"collected from {address} after.label",
+        f"  s: {address} value copy: exact, {source}",
+        f"  s: {address} value label: mark",
+        f"  s: {address} value pw: mark",
+        f"  s: {address} key tags[(sensitive)#1]: exact, {source}",
+        f"  s: {address} value url: substring, {source}",
+    ]
+
+
+def test_explain_masking_never_shows_a_secret_its_length_or_hash(capsys, write_plan):
+    path = write_plan("servers.json", _explained_plan())
+    canaries = write_plan("canaries.json", _canary_plan())
+    sensitive = FIXTURES / "plans" / "sensitive.json"
+    secrets = (SECRET, PASSWORD, PASSPHRASE, TOKEN)
+
+    # Positive control: the plan holds every one, in its unmarked copies too.
+    plans = path.read_text() + canaries.read_text()
+    assert all(plans.count(secret) >= 2 for secret in secrets)
+
+    for fmt in ("tree", "table"):
+        for detail in ((), ("--detailed",)):
+            _, out, _ = run(
+                capsys,
+                "--format",
+                fmt,
+                *detail,
+                "--explain-masking",
+                f"s={path}",
+                f"c={canaries}",
+                f"t={sensitive}",
+            )
+            explained = out.split("Masked:")[1]
+
+            # Positive control: the section is there and has something in it.
+            assert "Masked:\n  s: " in out
+            assert "  c: x_thing.db[(sensitive)#1] instance key" in explained
+            assert CANARY not in out
+
+            for secret in secrets:
+                assert secret not in out
+                assert f" {len(secret)}" not in explained
+                assert hashlib.sha256(secret.encode()).hexdigest()[:6] not in out
+
+
+def test_explain_masking_wraps_to_the_width_and_not_with_no_wrap(capsys, write_plan):
+    path = write_plan("servers.json", _explained_plan())
+
+    _, wrapped, _ = run(capsys, "--width", "50", "--explain-masking", f"s={path}")
+    _, unwrapped, _ = run(capsys, "--no-wrap", "--explain-masking", f"s={path}")
+
+    wrapped_lines = wrapped.split("Masked:\n")[1].splitlines()
+    unwrapped_lines = unwrapped.split("Masked:\n")[1].splitlines()
+
+    # The address alone is 33 columns, so every entry needs a second line.
+    assert len(wrapped_lines) > len(unwrapped_lines) == 6
+    assert all(len(line) <= 50 for line in wrapped_lines)
+    assert all(line.startswith("  s: ") for line in unwrapped_lines)
+    assert " ".join(w.strip() for w in wrapped_lines) == " ".join(
+        u.strip() for u in unwrapped_lines
+    )
+
+
+def test_explain_masking_says_when_nothing_was_masked(capsys):
+    status, out, _ = run(
+        capsys, "--explain-masking", f"m={FIXTURES / 'plans' / 'modules.json'}"
+    )
+
+    assert status == EXIT_OK
+    assert out.endswith("\n\nMasked:\n  nothing\n")
+
+
+def test_explain_masking_is_left_out_without_the_option(capsys, write_plan):
+    _, out, _ = run(capsys, f"s={write_plan('servers.json', _explained_plan())}")
+
+    assert "Masked:" not in out
+
+
+def test_explain_masking_with_interactive_is_a_usage_error(capsys, write_plan):
+    path = write_plan("servers.json")
+
+    status, _, err = run(capsys, "--interactive", "--explain-masking", f"s={path}")
+
+    assert status == EXIT_USAGE
+    assert "--explain-masking" in err
+
+
+def test_a_masked_instance_key_renders_bare_in_the_tree_and_table(capsys, write_plan):
+    path = write_plan("servers.json", _explained_plan())
+
+    _, tree, _ = run(capsys, "--width", "200", f"s={path}")
+    _, table, _ = run(capsys, "--format", "table", "--width", "200", f"s={path}")
+
+    assert "(sensitive)#1  [a]" in tree
+    assert '"(sensitive)' not in tree
+    assert "module.m[(sensitive)#1].x_thing.a" in table
+    assert '"(sensitive)' not in table

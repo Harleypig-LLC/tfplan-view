@@ -1,4 +1,4 @@
-create  +10 outputs=2
+create  +13 outputs=4
 ├── empty_unknown  +3 outputs=2
 │   ├── created
 │   │   └── input.known = "visible"
@@ -31,6 +31,25 @@ create  +10 outputs=2
 │               └── disk[1]
 │                   ├── input.index = 1
 │                   └── input.size = 10
+├── ordinary  +3 outputs=2
+│   ├── copy
+│   │   ├── input.plain = "terraform_data-modules-example"
+│   │   └── input.url = (sensitive)
+│   ├── output.hosts
+│   │   ├── ["a.example"] = "a.example"
+│   │   └── ["b.example"] = "b.example"
+│   ├── output.modules
+│   │   ├── [0] = "a.example"
+│   │   └── [1] = "b.example"
+│   └── modules
+│       ├── a.example
+│       │   └── data
+│       │       ├── input.host = "a.example"
+│       │       └── input.settings = (sensitive)
+│       └── b.example
+│           └── data
+│               ├── input.host = "b.example"
+│               └── input.settings = (sensitive)
 └── sensitive  +1
     └── created
         └── input.nested.deeper[0] = (sensitive)
@@ -114,5 +133,5 @@ forget  forget=1
     └── forgotten
 
 Summary: 1 failed (broken);
-         5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3);
+         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
          1 clean (no_changes)

@@ -66,6 +66,35 @@
 │   input.index = 1                                                            │
 │   input.size = 10                                                            │
 ├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ ordinary      │ create  │ terraform_data │ terraform_data. │                 │
+│               │         │                │ copy            │                 │
+│   input.plain = "terraform_data-modules-example"                             │
+│   input.url = (sensitive)                                                    │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ ordinary      │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ modules["a.exam │                 │
+│               │         │                │ ple"].          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ data            │                 │
+│   input.host = "a.example"                                                   │
+│   input.settings = (sensitive)                                               │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ ordinary      │ create  │ terraform_data │ module.         │                 │
+│               │         │                │ modules["b.exam │                 │
+│               │         │                │ ple"].          │                 │
+│               │         │                │ terraform_data. │                 │
+│               │         │                │ data            │                 │
+│   input.host = "b.example"                                                   │
+│   input.settings = (sensitive)                                               │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ ordinary      │ create  │                │ output.hosts    │                 │
+│   ["a.example"] = "a.example"                                                │
+│   ["b.example"] = "b.example"                                                │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
+│ ordinary      │ create  │                │ output.modules  │                 │
+│   [0] = "a.example"                                                          │
+│   [1] = "b.example"                                                          │
+├───────────────┬─────────┬────────────────┬─────────────────┬─────────────────┤
 │ sensitive     │ create  │ terraform_data │ terraform_data. │                 │
 │               │         │                │ created         │                 │
 │   input.nested.deeper[0] = (sensitive)                                       │
@@ -186,5 +215,5 @@
 └───────────────┴─────────┴────────────────┴─────────────────┴─────────────────┘
 
 Summary: 1 failed (broken);
-         5 with changes (+10 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=3);
+         6 with changes (+13 ~7 -/+4 -3 move=1 import=1 forget=1 outputs=5);
          1 clean (no_changes)

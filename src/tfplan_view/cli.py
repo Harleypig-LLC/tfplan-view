@@ -15,6 +15,7 @@ from tfplan_view.model import ConfigPlan, load_config
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, render_table
 from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
+from tfplan_view.summary import masking_lines
 
 EXIT_OK = 0
 EXIT_INPUT = 1
@@ -77,6 +78,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="open the tree in an interactive interface (needs the `tui` "
         "extra); not with --format table",
+    )
+
+    parser.add_argument(
+        "--explain-masking",
+        action="store_true",
+        help="after the output, list everything masked, the rule that masked "
+        "it, and where the matching secret was found (never the secret); "
+        "not with --interactive",
     )
 
     parser.add_argument(
@@ -146,6 +155,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return EXIT_USAGE
 
+    if args.interactive and args.explain_masking:
+        parser.print_usage(sys.stderr)
+        print(
+            f"{PROG}: error: --explain-masking follows the printed output; "
+            "it cannot be combined with --interactive",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+
     try:
         sources = resolve_sources(args.sources)
     except UsageError as exc:
@@ -189,6 +207,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     else:
         text = render_tree(configs, **options)
+
+    if args.explain_masking:
+        lines = masking_lines(configs, options["width"], options["encoding"])
+        text += "\n" + "".join(line + "\n" for line in lines)
 
     try:
         out.write(text)

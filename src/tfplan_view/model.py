@@ -18,15 +18,25 @@ Masking ``after`` runs two rules, and each one alone leaks on real plans:
   So is every value of an output whose change or declaration is sensitive.
 * **By value.** Values found under a mark (``before_sensitive`` included),
   and the values and defaults of variables declared sensitive, are
-  collected. Any string leaf, map key or kept name equal to a collected
-  string, or containing one of at least :data:`MIN_SUBSTRING` characters,
-  is masked; any number equal in value to a collected number is masked,
-  whether it is written as a number or a string. Booleans and numbers of
-  fewer than :data:`MIN_NUMBER_DIGITS` digits are never collected: the
-  first rule still masks them where they are marked. Plans copy sensitive
-  values into attributes nothing marks (a provider's computed ``output``
-  derived from a sensitive ``input`` is the common case), and only this
-  rule catches those copies.
+  collected. Any string leaf, map key or instance key equal to a
+  collected string is masked, and so is one containing a collected string
+  that :func:`substring_eligible` accepts; any number equal in value to a collected
+  number is masked, whether it is written as a number or a string.
+  Booleans and numbers of fewer than :data:`MIN_NUMBER_DIGITS` digits are
+  never collected: the first rule still masks them where they are marked.
+  Plans copy sensitive values into attributes nothing marks (a provider's
+  computed ``output`` derived from a sensitive ``input`` is the common
+  case), and only this rule catches those copies.
+
+Identifiers come from configuration, not from data, so the by-value rule
+never touches a resource type or name, a module or output name, an action
+or a resource's top-level attribute names; Terraform marks none of them
+either. Deeper keys cannot be told from map keys without the schema, so
+they take the rule. An instance key (``for_each`` or ``count``) is data
+and takes it too, in the current address and in a previous one alike.
+
+Every mask is recorded as a :class:`MaskNote`, naming what was masked, by
+which rule, and where the matching secret was collected; never the value.
 """
 
 from __future__ import annotations
@@ -35,7 +45,7 @@ import re
 from collections.abc import Iterable, Iterator
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, JsonValue, PlainValidator, ValidationError
 
@@ -57,6 +67,9 @@ class Masked(str):
 
 
 MASKED = Masked(MASK)
+
+# How a masking note names an output, as the renderers do.
+OUTPUT_ITEM = "output."
 
 
 def _check_json(value: Any) -> Any:
@@ -86,11 +99,38 @@ def _check_json(value: Any) -> Any:
 # The masked view of a planned value: JSON, with Masked where it was masked.
 MaskedJson = Annotated[Any, PlainValidator(_check_json)]
 
-# A collected string shorter than this masks only a leaf it equals whole, not
-# every string containing it. Six is the smallest length that keeps "true",
-# "false", "none", "null" and four- or five-digit ports from blanking every
-# string they occur in; anything that long or longer masks by substring.
+
+def _check_key(value: Any) -> Any:
+    """Accept an instance key, path step or text as it is, Masked included."""
+    if value is not None and (
+        isinstance(value, bool) or not isinstance(value, str | int)
+    ):
+        raise ValueError("not a string or an integer")
+
+    return value
+
+
+def _check_step(value: Any) -> Any:
+    if value is None:
+        raise ValueError("not a string or an integer")
+
+    return _check_key(value)
+
+
+# A str, int or None that keeps the Masked type, which pydantic's own str
+# validation drops; MaskedStep is the same without None.
+MaskedKey = Annotated[str | int | None, PlainValidator(_check_key)]
+MaskedStep = Annotated[str | int, PlainValidator(_check_step)]
+
+# A collected string masks the strings containing it from MIN_SUBSTRING
+# characters if it is secret-shaped, and from MIN_ANY_SUBSTRING whatever its
+# shape (see substring_eligible). A shorter plain name ("linode",
+# "harleydev.com") masks only a leaf or key it equals whole, so an ordinary
+# value under a mark cannot blank every string it occurs in. Six keeps
+# "true", "false", "null" and four- or five-digit ports out; sixteen brings a
+# lower-case passphrase of words back in.
 MIN_SUBSTRING = 6
+MIN_ANY_SUBSTRING = 16
 
 # A sensitive number with fewer digits than this is not collected: 0, 1, 2
 # and small counts are in every plan, and masking each copy would blank it.
@@ -99,6 +139,53 @@ MIN_NUMBER_DIGITS = 3
 SUPPORTED_FORMAT_MAJOR = 1
 
 _NUMBER_TEXT = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
+
+# A plain name: letters and the separators of identifiers, hostnames and
+# paths, with each run of letters in one case (``linode``, ``LINODE``) or
+# capitalised (``Linode``).
+_NAME_CHARS = re.compile(r"[A-Za-z._/-]*")
+_LETTER_RUN = re.compile(r"[A-Za-z]+")
+_ONE_CASE = re.compile(r"[a-z]+|[A-Z]+|[A-Z][a-z]+")
+
+
+def secret_shaped(text: str) -> bool:
+    """Whether ``text`` looks like a token, key or password, not a name.
+
+    A plain name holds only letters and ``. _ / -``, and every run of
+    letters in it is all lower case, all upper case or capitalised:
+    ``linode``, ``harleydev.com``, ``/etc/ssl/certs``. Anything else is
+    secret-shaped: a digit (with or without letters: hex, a UUID, most
+    tokens, ``linode/grub2``), any other character (``+ = ~ : @ !``, a
+    space), or mixed case inside a run of letters (base64).
+    """
+    if not _NAME_CHARS.fullmatch(text):
+        return True
+
+    return not all(_ONE_CASE.fullmatch(run) for run in _LETTER_RUN.findall(text))
+
+
+def substring_eligible(text: str) -> bool:
+    """Whether ``text``, collected, masks the strings that contain it.
+
+    A secret-shaped value of :data:`MIN_SUBSTRING` characters or more does,
+    and so does any value of :data:`MIN_ANY_SUBSTRING` or more, so a
+    lower-case passphrase is caught too. A shorter plain name masks only
+    what equals it.
+    """
+    if len(text) >= MIN_ANY_SUBSTRING:
+        return True
+
+    return len(text) >= MIN_SUBSTRING and secret_shaped(text)
+
+
+class Rule(StrEnum):
+    """Which rule masked an item."""
+
+    MARK = "mark"
+    EXACT = "exact"
+    SUBSTRING = "substring"
+    # A previous address that does not parse, masked whole.
+    UNPARSED = "unparsed"
 
 
 class Action(StrEnum):
@@ -113,7 +200,11 @@ class Action(StrEnum):
 
 
 # Module path step: (module call name, its for_each/count key or None).
-ModuleStep = tuple[str, str | int | None]
+ModuleStep = tuple[str, MaskedKey]
+
+# A step in a path into a value: a map key (Masked where masked) or a list
+# index.
+PathStep = MaskedStep
 
 
 # --- the plan side: validated, never exported ------------------------------
@@ -246,7 +337,7 @@ class Address(_Ours):
     mode: str
     type: str
     name: str
-    index: str | int | None
+    index: MaskedKey
     full: str
 
 
@@ -278,8 +369,8 @@ class Change(_Ours):
     create_before_destroy: bool = False
     forget: bool = False
     importing: bool = False
-    deposed: str | None = None
-    previous_address: str | None = None
+    deposed: MaskedKey = None
+    previous_address: MaskedKey = None
 
     @property
     def resource_type(self) -> str:
@@ -298,18 +389,56 @@ class OutputChange(_Ours):
     sensitive: bool
 
 
+class Origin(_Ours):
+    """Where a collected secret was found, never what it is.
+
+    ``item`` is a resource address (masked as the change model masks it),
+    ``output.<name>``, ``var.<name>``, or ``module.<call>…var.<name>`` for a
+    module variable's default. ``side`` is ``before`` or ``after`` for a
+    change, ``value`` or ``default`` for a variable. ``path`` leads to the
+    mark, never below it, with every map key the by-value rule would mask
+    shown as :data:`MASKED`.
+    """
+
+    item: str
+    side: str
+    path: tuple[PathStep, ...] = ()
+
+
+MaskPart = Literal["value", "key", "instance key", "previous address", "deposed key"]
+
+
+class MaskNote(_Ours):
+    """One thing the model masked, and why.
+
+    ``item`` is the change's address or ``output.<name>``; ``part`` says
+    what in it was masked and ``path`` where, in the same names the model
+    shows (a masked key is ``(sensitive)#n``). ``source`` is where the
+    secret that matched was first collected, for the by-value rules, and
+    ``more`` how many other places it was collected from too.
+    """
+
+    item: str
+    part: MaskPart
+    path: tuple[PathStep, ...] = ()
+    rule: Rule
+    source: Origin | None = None
+    more: int = 0
+
+
 class ConfigPlan(_Ours):
     """One config's changes.
 
     ``failed`` means it did not plan: no plan was given, or the plan says it
     errored. A failed config carries no changes, since an errored plan's are
-    incomplete.
+    incomplete. ``masking`` records every mask applied, in build order.
     """
 
     name: str
     failed: bool
     changes: tuple[Change, ...] = ()
     outputs: tuple[OutputChange, ...] = ()
+    masking: tuple[MaskNote, ...] = ()
 
     @property
     def clean(self) -> bool:
@@ -367,27 +496,58 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
 
     # Every entry contributes, no-op and read included: a secret held by a
     # resource that is not changing can still be copied into one that is.
-    for entry in resource_changes:
+    for index, entry in enumerate(resource_changes):
         change = entry.change
-        secrets.add_marked(change.before, change.before_sensitive)
-        secrets.add_marked(change.after, change.after_sensitive)
+        secrets.add_marked(
+            change.before, change.before_sensitive, _Found(index, "before")
+        )
+        secrets.add_marked(change.after, change.after_sensitive, _Found(index, "after"))
 
     sensitive_outputs = {key for key, decl in root.outputs.items() if decl.sensitive}
 
     for key, change in output_changes:
         before_marks, after_marks = _output_marks(key, change, sensitive_outputs)
-        secrets.add_marked(change.before, before_marks)
-        secrets.add_marked(change.after, after_marks)
+        item = OUTPUT_ITEM + key
+        secrets.add_marked(change.before, before_marks, _Found(item, "before"))
+        secrets.add_marked(change.after, after_marks, _Found(item, "after"))
 
     _add_sensitive_variables(secrets, root, raw.variables or {})
+
+    # Every instance key is numbered before any address is built, in the
+    # order the plan holds them: module keys, the index, then the keys of a
+    # previous address, so a moved key reads the same in both.
+    paths = [_module_path(entry) for entry in resource_changes]
+    keys = _instance_keys(_every_key(resource_changes, paths), secrets)
+
+    # Addresses are built for every entry, shown or not, because a secret
+    # collected from a dropped no-op is still reported by where it was.
+    addresses: list[Address | None] = []
+
+    for index, (entry, path) in enumerate(zip(resource_changes, paths, strict=True)):
+        try:
+            addresses.append(_address(entry, path, keys) if path is not None else None)
+        except ValidationError as exc:
+            where = f"{name}: resource_changes[{index}]"
+            raise InputError(f"{where}: {_model_error(exc)}") from None
+
+    secrets.items = [
+        address.full if address else f"resource_changes[{index}]"
+        for index, address in enumerate(addresses)
+    ]
 
     changes: list[Change] = []
 
     for index, entry in enumerate(resource_changes):
         where = f"{name}: resource_changes[{index}]"
+        address = addresses[index]
+
+        # Noted for dropped entries too: their addresses can be a note's
+        # source, and a masked key there is explained like any other.
+        if address is not None:
+            _note_instance_keys(address, keys, secrets)
 
         try:
-            change = _resource_change(name, where, entry, secrets)
+            change = _resource_change(name, where, entry, address, keys, secrets)
         except ValidationError as exc:
             raise InputError(f"{where}: {_model_error(exc)}") from None
 
@@ -407,7 +567,11 @@ def _build(name: str, raw: _RawPlan) -> ConfigPlan:
             outputs.append(output)
 
     return ConfigPlan(
-        name=name, failed=False, changes=tuple(changes), outputs=tuple(outputs)
+        name=name,
+        failed=False,
+        changes=tuple(changes),
+        outputs=tuple(outputs),
+        masking=tuple(secrets.notes),
     )
 
 
@@ -435,7 +599,12 @@ def _action(actions: tuple[str, ...]) -> tuple[Action | None, bool, bool]:
 
 
 def _resource_change(
-    config: str, where: str, entry: _RawResourceChange, secrets: _Secrets
+    config: str,
+    where: str,
+    entry: _RawResourceChange,
+    address: Address | None,
+    keys: dict[_KeyId, tuple[Masked, _Match]],
+    secrets: _Secrets,
 ) -> Change | None:
     change = entry.change
     actions = tuple(change.actions)
@@ -458,31 +627,44 @@ def _resource_change(
         else:
             return None
 
+    if address is None:
+        raise InputError(f"{where}: malformed module_address") from None
+
+    item = address.full
+
+    # Attribute names come from the provider's schema, never from data.
     changed: tuple[str, ...] = ()
 
     if action in (Action.UPDATE, Action.REPLACE):
         changed = tuple(
-            secrets.scrub_text(key)
-            for key in _changed_keys(change.before, change.after, change.after_unknown)
+            _changed_keys(change.before, change.after, change.after_unknown)
         )
 
     after, after_unknown = secrets.view(
-        change.after, change.after_sensitive, change.after_unknown
+        change.after,
+        change.after_sensitive,
+        change.after_unknown,
+        item,
+        attributes=True,
     )
 
     return Change(
         config=config,
         action=action,
-        actions=tuple(secrets.scrub_text(a) for a in actions),
-        address=_address(where, entry, secrets),
+        actions=actions,
+        address=address,
         changed=changed,
         after=after,
         after_unknown=after_unknown,
         create_before_destroy=create_first,
         forget=forget,
         importing=importing,
-        deposed=secrets.scrub_text(entry.deposed) if entry.deposed else None,
-        previous_address=secrets.scrub_text(previous) if previous else None,
+        deposed=(
+            secrets.scrub(entry.deposed, item, "deposed key") if entry.deposed else None
+        ),
+        previous_address=(
+            _previous_address(previous, item, keys, secrets) if previous else None
+        ),
     )
 
 
@@ -522,13 +704,17 @@ def _output_change(
         return None
 
     before_marks, after_marks = _output_marks(key, change, sensitive_outputs)
-    after, after_unknown = secrets.view(change.after, after_marks, change.after_unknown)
+
+    # The output's name is configuration; only its value is data.
+    after, after_unknown = secrets.view(
+        change.after, after_marks, change.after_unknown, OUTPUT_ITEM + key
+    )
 
     return OutputChange(
         config=config,
-        name=secrets.scrub_text(key),
+        name=key,
         action=action,
-        actions=tuple(secrets.scrub_text(a) for a in actions),
+        actions=actions,
         after=after,
         after_unknown=after_unknown,
         sensitive=_any_true(before_marks) or _any_true(after_marks),
@@ -591,6 +777,54 @@ def _hcl_string(text: str, pos: int) -> tuple[str, int]:
     raise ValueError("unterminated module address key")
 
 
+def _key_at(text: str, pos: int) -> tuple[str | int | None, int]:
+    """The instance key at ``text[pos]``, if any, and the position after it."""
+    key: str | int | None = None
+
+    if text.startswith('["', pos):
+        key, pos = _hcl_string(text, pos + 1)
+
+    elif text.startswith("[", pos):
+        number = _INT_KEY.match(text, pos + 1)
+
+        if number is None:
+            raise ValueError("module address key is malformed")
+
+        key, pos = int(number.group()), number.end()
+
+    if key is not None:
+        if not text.startswith("]", pos):
+            raise ValueError("module address key is malformed")
+
+        pos += 1
+
+    return key, pos
+
+
+def _module_steps(text: str, pos: int) -> tuple[tuple[ModuleStep, ...], int]:
+    """The ``module.a["k"].`` steps from ``pos``, and where they end."""
+    steps: list[ModuleStep] = []
+
+    while text.startswith("module.", pos):
+        match = _IDENT.match(text, pos + len("module."))
+
+        if match is None:
+            raise ValueError("module address step has no name")
+
+        key, pos = _key_at(text, match.end())
+        steps.append((match.group(), key))
+
+        if pos == len(text):
+            break
+
+        if not text.startswith(".", pos):
+            raise ValueError("module address has trailing text")
+
+        pos += 1
+
+    return tuple(steps), pos
+
+
 def parse_module_path(text: str | None) -> tuple[ModuleStep, ...]:
     """Split ``module.a["k"].module.b[0]`` into ``(("a", "k"), ("b", 0))``.
 
@@ -601,74 +835,246 @@ def parse_module_path(text: str | None) -> tuple[ModuleStep, ...]:
     if not text:
         return ()
 
-    steps: list[ModuleStep] = []
-    pos = 0
+    if not text.startswith("module."):
+        raise ValueError("module address step does not start with module.")
 
-    while True:
-        if not text.startswith("module.", pos):
-            raise ValueError("module address step does not start with module.")
+    steps, pos = _module_steps(text, 0)
 
-        match = _IDENT.match(text, pos + len("module."))
+    # A trailing "." is consumed as if a resource followed it.
+    if pos != len(text) or text.endswith("."):
+        raise ValueError("module address has trailing text")
 
-        if match is None:
-            raise ValueError("module address step has no name")
-
-        pos = match.end()
-        key: str | int | None = None
-
-        if text.startswith('["', pos):
-            key, pos = _hcl_string(text, pos + 1)
-
-        elif text.startswith("[", pos):
-            number = _INT_KEY.match(text, pos + 1)
-
-            if number is None:
-                raise ValueError("module address key is malformed")
-
-            key, pos = int(number.group()), number.end()
-
-        if key is not None:
-            if not text.startswith("]", pos):
-                raise ValueError("module address key is malformed")
-
-            pos += 1
-
-        steps.append((match.group(), key))
-
-        if pos == len(text):
-            return tuple(steps)
-
-        if not text.startswith(".", pos):
-            raise ValueError("module address has trailing text")
-
-        pos += 1
+    return steps
 
 
-def _address(where: str, entry: _RawResourceChange, secrets: _Secrets) -> Address:
+# A resource part of an address: an optional mode, then type and name.
+_RESOURCE = re.compile(
+    r"(?:(?:data|ephemeral)\.)?[A-Za-z_][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_-]*"
+)
+
+
+def parse_address(
+    text: str,
+) -> tuple[tuple[ModuleStep, ...], str, str | int | None]:
+    """Split a resource address into its module steps, resource and key.
+
+    ``module.a["k"].data.x_thing.b[0]`` is ``((("a", "k"),),
+    "data.x_thing.b", 0)``. Raises ValueError.
+    """
+    steps, pos = _module_steps(text, 0)
+    match = _RESOURCE.match(text, pos)
+
+    if match is None:
+        raise ValueError("address has no resource")
+
+    index, pos = _key_at(text, match.end())
+
+    if pos != len(text):
+        raise ValueError("address has trailing text")
+
+    return steps, match.group(), index
+
+
+def _module_path(entry: _RawResourceChange) -> tuple[ModuleStep, ...] | None:
+    """The entry's module path, or None when it does not parse."""
     try:
-        path = parse_module_path(entry.module_address)
+        return parse_module_path(entry.module_address)
     except ValueError:
-        raise InputError(f"{where}: malformed module_address") from None
+        return None
 
-    module = tuple(
-        (secrets.scrub_text(name), _scrub_key(key, secrets)) for name, key in path
+
+# An instance key with its type, so ``1`` and ``"1"`` stay two keys.
+_KeyId = tuple[bool, str | int]
+
+
+def _key_id(key: str | int) -> _KeyId:
+    return (isinstance(key, str), key)
+
+
+def _every_key(
+    entries: list[_RawResourceChange], paths: list[tuple[ModuleStep, ...] | None]
+) -> Iterator[str | int | None]:
+    for entry, path in zip(entries, paths, strict=True):
+        yield from (key for _, key in path or ())
+        yield entry.index
+
+        if entry.previous_address:
+            try:
+                previous, _, index = parse_address(entry.previous_address)
+            except ValueError:
+                continue
+
+            yield from (key for _, key in previous)
+            yield index
+
+
+def _instance_keys(
+    keys: Iterable[str | int | None], secrets: _Secrets
+) -> dict[_KeyId, tuple[Masked, _Match]]:
+    """Every instance key the by-value rule masks, with its shown name.
+
+    A key is data, so it takes the rule a value does: equal to a collected
+    value, or containing one :func:`substring_eligible` accepts. Masked keys
+    are ``(sensitive)#n``, numbered by first appearance in the plan (a
+    sorted order would tell how the originals compare), so two instances
+    stay two and one key reads the same in every address.
+    """
+    found: dict[_KeyId, _Match] = {}
+
+    for key in keys:
+        if key is None or _key_id(key) in found:
+            continue
+
+        match = secrets.matches(key)
+
+        if match:
+            found[_key_id(key)] = match
+
+    return {
+        key: (Masked(f"{MASK}#{n}"), match)
+        for n, (key, match) in enumerate(found.items(), 1)
+    }
+
+
+def _shown_key(
+    key: str | int | None, keys: dict[_KeyId, tuple[Masked, _Match]]
+) -> str | int | None:
+    if key is None or _key_id(key) not in keys:
+        return key
+
+    return keys[_key_id(key)][0]
+
+
+def _previous_address(
+    text: str,
+    item: str,
+    keys: dict[_KeyId, tuple[Masked, _Match]],
+    secrets: _Secrets,
+) -> str:
+    """A moved resource's previous address, its keys masked as the current
+    address's are.
+
+    One that does not parse is masked whole, since its keys cannot be found.
+    """
+    try:
+        path, resource, index = parse_address(text)
+    except ValueError:
+        secrets.note(item, "previous address", (), Rule.UNPARSED)
+        return MASKED
+
+    module = tuple((name, _shown_key(key, keys)) for name, key in path)
+    shown = _shown_key(index, keys)
+    masked = [k for k in [k for _, k in module] + [shown] if isinstance(k, Masked)]
+
+    if not masked:
+        return text
+
+    matches = dict(keys.values())
+
+    for key in masked:
+        match = matches[key]
+        secrets.note(item, "previous address", (key,), match.rule, match)
+
+    steps = [f"module.{call}{_key_text(key)}" for call, key in module]
+    steps.append(resource + _key_text(shown))
+
+    return ".".join(steps)
+
+
+def _address(
+    entry: _RawResourceChange,
+    path: tuple[ModuleStep, ...],
+    keys: dict[_KeyId, tuple[Masked, _Match]],
+) -> Address:
+    # Type, name and module names are configuration and never masked by
+    # value; only an instance key can be.
+    module = tuple((name, _shown_key(key, keys)) for name, key in path)
+    index = _shown_key(entry.index, keys)
+
+    masked = isinstance(index, Masked) or any(isinstance(k, Masked) for _, k in module)
+
+    # The plan's own string where nothing in it is masked, so an address
+    # reads exactly as the tool printed it.
+    full = (
+        _format_address(module, entry.mode, entry.type, entry.name, index)
+        if masked
+        else entry.address
     )
 
     return Address(
         module=module,
         mode=entry.mode,
-        type=secrets.scrub_text(entry.type),
-        name=secrets.scrub_text(entry.name),
-        index=_scrub_key(entry.index, secrets),
-        full=secrets.scrub_text(entry.address),
+        type=entry.type,
+        name=entry.name,
+        index=index,
+        full=full,
     )
 
 
-def _scrub_key(key: str | int | None, secrets: _Secrets) -> str | int | None:
-    if key is None:
-        return None
+def _note_instance_keys(
+    address: Address,
+    keys: dict[_KeyId, tuple[Masked, _Match]],
+    secrets: _Secrets,
+) -> None:
+    matches = dict(keys.values())
 
-    return MASK if secrets.matches(key) else key
+    for key in [key for _, key in address.module] + [address.index]:
+        if isinstance(key, Masked):
+            match = matches[key]
+            secrets.note(address.full, "instance key", (key,), match.rule, match)
+
+
+_QUOTE_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t", '"': '\\"', "\\": "\\\\"}
+
+
+def _hcl_quote(text: str) -> str:
+    """``text`` as an HCL quoted string: the inverse of :func:`_hcl_string`."""
+    out = ['"']
+
+    for pos, char in enumerate(text):
+        if char in _QUOTE_ESCAPES:
+            out.append(_QUOTE_ESCAPES[char])
+
+        elif char in "$%" and text.startswith("{", pos + 1):
+            out.append(char + char)
+
+        elif not char.isprintable():
+            code = ord(char)
+            out.append(f"\\u{code:04x}" if code < 0x10000 else f"\\U{code:08x}")
+
+        else:
+            out.append(char)
+
+    out.append('"')
+
+    return "".join(out)
+
+
+def _key_text(key: str | int | None) -> str:
+    # A masked key is bare, so it never reads as a plan key spelling the
+    # same text, which is always quoted.
+    if key is None:
+        return ""
+
+    if isinstance(key, Masked | int):
+        return f"[{key}]"
+
+    return f"[{_hcl_quote(key)}]"
+
+
+def _format_address(
+    module: tuple[ModuleStep, ...],
+    mode: str,
+    type_: str,
+    name: str,
+    index: str | int | None,
+) -> str:
+    """An address in the tools' own form, built from its parts."""
+    steps = [f"module.{call}{_key_text(key)}" for call, key in module]
+    prefix = "" if mode == "managed" else f"{mode}."
+    steps.append(f"{prefix}{type_}.{name}{_key_text(index)}")
+
+    return ".".join(steps)
 
 
 # --- masking ---------------------------------------------------------------
@@ -722,19 +1128,35 @@ def _masks_whole(value: Any, marks: Any) -> bool:
     return value is not _MISSING and _any_true(marks)
 
 
-def _marked_leaves(value: Any, marks: Any) -> Iterator[Any]:
-    """Every leaf of ``value`` the by-mark rule masks."""
+def _marked_leaves(
+    value: Any, marks: Any, path: tuple[str | int, ...] = ()
+) -> Iterator[tuple[Any, tuple[str | int, ...]]]:
+    """Every leaf of ``value`` the by-mark rule masks, with the mark's path."""
     if _masks_whole(value, marks):
-        yield from _leaves(value)
+        for leaf in _leaves(value):
+            yield leaf, path
 
     elif isinstance(marks, dict) and isinstance(value, dict):
         for key, sub in marks.items():
             if key in value:
-                yield from _marked_leaves(value[key], sub)
+                yield from _marked_leaves(value[key], sub, (*path, key))
 
     elif isinstance(marks, list) and isinstance(value, list):
-        for item, sub in zip(value, marks, strict=True):
-            yield from _marked_leaves(item, sub)
+        for i, (item, sub) in enumerate(zip(value, marks, strict=True)):
+            yield from _marked_leaves(item, sub, (*path, i))
+
+
+class _Found(NamedTuple):
+    """Where a value was collected: a resource_changes index or a name."""
+
+    ref: int | str
+    side: str
+    path: tuple[str | int, ...] = ()
+
+
+class _Match(NamedTuple):
+    rule: Rule
+    found: list[_Found]
 
 
 def _number(leaf: Any) -> Decimal | None:
@@ -775,35 +1197,48 @@ def _add_sensitive_variables(
     """
     for key, decl in root.variables.items():
         if decl.sensitive and key in values:
-            secrets.add_marked(values[key].value, True)
+            secrets.add_marked(values[key].value, True, _Found(f"var.{key}", "value"))
 
-    stack = [root]
+    stack: list[tuple[str, _RawModule]] = [("", root)]
 
     while stack:
-        module = stack.pop()
+        prefix, module = stack.pop()
 
-        for decl in module.variables.values():
+        for key, decl in module.variables.items():
             if decl.sensitive and "default" in decl.model_fields_set:
-                secrets.add_marked(decl.default, True)
+                found = _Found(f"{prefix}var.{key}", "default")
+                secrets.add_marked(decl.default, True, found)
 
         stack.extend(
-            call.module for call in module.module_calls.values() if call.module
+            (f"{prefix}module.{call_name}.", call.module)
+            for call_name, call in module.module_calls.items()
+            if call.module
         )
 
 
 class _Secrets:
-    """The values collected for the by-value rule, and both rules applied."""
+    """The values collected for the by-value rule, and both rules applied.
+
+    Each collected value keeps every place it was found, so a mask can say
+    where its secret came from. ``items`` names each resource_changes entry
+    once its address is built; ``notes`` gathers a :class:`MaskNote` for
+    every mask applied.
+    """
 
     def __init__(self) -> None:
-        self._strings: set[str] = set()
-        self._substrings: set[str] = set()
-        self._numbers: set[Decimal] = set()
+        self._strings: dict[str, list[_Found]] = {}
+        self._substrings: dict[str, list[_Found]] = {}
+        self._numbers: dict[Decimal, list[_Found]] = {}
+        self.items: list[str] = []
+        self.notes: list[MaskNote] = []
+        self._item = ""
+        self._attributes = False
 
-    def add_marked(self, value: Any, marks: Any) -> None:
-        for leaf in _marked_leaves(value, marks):
-            self._add(leaf)
+    def add_marked(self, value: Any, marks: Any, found: _Found) -> None:
+        for leaf, path in _marked_leaves(value, marks):
+            self._add(leaf, found._replace(path=path))
 
-    def _add(self, leaf: Any) -> None:
+    def _add(self, leaf: Any, found: _Found) -> None:
         # Only numbers and strings are kept, so a boolean (one bit, and every
         # plan is full of them) or a null is never collected; the mark still
         # masks it where it is marked.
@@ -813,86 +1248,168 @@ class _Secrets:
             text = _plain(number)
 
             if sum(char.isdigit() for char in text) >= MIN_NUMBER_DIGITS:
-                self._numbers.add(number)
+                _remember(self._numbers, number, found)
 
-                if len(text) >= MIN_SUBSTRING:
-                    self._substrings.add(text)
+                if substring_eligible(text):
+                    _remember(self._substrings, text, found)
 
         # The empty string discloses nothing either.
         if isinstance(leaf, str) and leaf:
-            self._strings.add(leaf)
+            _remember(self._strings, leaf, found)
 
-            if len(leaf) >= MIN_SUBSTRING:
-                self._substrings.add(leaf)
+            if substring_eligible(leaf):
+                _remember(self._substrings, leaf, found)
 
-    def matches(self, leaf: Any) -> bool:
+    def matches(self, leaf: Any) -> _Match | None:
+        """The rule and the secret that mask ``leaf`` as a value, if any."""
+        return self._match(leaf, substring=True)
+
+    def matches_exact(self, leaf: Any) -> _Match | None:
+        """As :meth:`matches`, for a leaf equal to a collected value only."""
+        return self._match(leaf, substring=False)
+
+    def _match(self, leaf: Any, substring: bool) -> _Match | None:
         # A boolean leaf is never masked by value, even by a secret string
         # that spells one.
         if leaf is None or isinstance(leaf, bool):
-            return False
+            return None
 
         number = _number(leaf)
 
         if number is not None and number in self._numbers:
-            return True
+            return _Match(Rule.EXACT, self._numbers[number])
 
         text = leaf if isinstance(leaf, str) else repr(leaf)
 
         if text in self._strings:
-            return True
+            return _Match(Rule.EXACT, self._strings[text])
 
-        return any(secret in text for secret in self._substrings)
+        if substring:
+            for secret, found in self._substrings.items():
+                if secret in text:
+                    return _Match(Rule.SUBSTRING, found)
 
-    def scrub_text(self, text: str) -> str:
-        return MASK if self.matches(text) else text
+        return None
 
-    def _key_names(self, keys: Iterable[str]) -> dict[str, str]:
+    def scrub(self, text: str, item: str, part: MaskPart) -> str:
+        """``text`` whole, or :data:`MASKED` if a secret matches it."""
+        match = self.matches(text)
+
+        if not match:
+            return text
+
+        self.note(item, part, (), match.rule, match)
+
+        return MASKED
+
+    def note(
+        self,
+        item: str,
+        part: MaskPart,
+        path: tuple[str | int, ...],
+        rule: Rule,
+        match: _Match | None = None,
+    ) -> None:
+        source = self._origin(match.found[0]) if match else None
+
+        # Places, not sides: a value both before and after at one path is
+        # one place.
+        more = len({(f.ref, f.path) for f in match.found}) - 1 if match else 0
+
+        self.notes.append(
+            MaskNote(
+                item=item, part=part, path=path, rule=rule, source=source, more=more
+            )
+        )
+
+    def _origin(self, found: _Found) -> Origin:
+        # A resource's first step is an attribute name, from its schema; any
+        # deeper key is data, so one the by-value rule matches is masked.
+        resource = isinstance(found.ref, int)
+        item = self.items[found.ref] if isinstance(found.ref, int) else found.ref
+
+        path = tuple(
+            MASKED
+            if isinstance(step, str)
+            and not (resource and i == 0)
+            and self.matches(step)
+            else step
+            for i, step in enumerate(found.path)
+        )
+
+        return Origin(item=item, side=found.side, path=path)
+
+    def _key_names(
+        self, keys: Iterable[str], path: tuple[str | int, ...]
+    ) -> dict[str, str]:
         """Each key's shown name: itself, or ``(sensitive)#n`` if it matches.
 
         Masked keys are numbered in the sorted order of the originals, so
         ``after`` and ``after_unknown`` name the same key the same way, and
-        two masked keys in one map stay two entries.
+        two masked keys in one map stay two entries. A resource's own
+        attribute names are never masked: they come from its schema.
         """
-        names = {}
+        names: dict[str, str] = {}
         count = 0
+        attributes = self._attributes and not path
 
         for key in sorted(keys):
-            if self.matches(key):
+            match = None if attributes else self.matches(key)
+
+            if match:
                 count += 1
-                names[key] = Masked(f"{MASK}#{count}")
+                names[key] = name = Masked(f"{MASK}#{count}")
+                self.note(self._item, "key", (*path, name), match.rule, match)
 
             else:
                 names[key] = key
 
         return names
 
-    def view(self, value: Any, marks: Any, unknown: Any) -> tuple[Any, Any]:
+    def view(
+        self, value: Any, marks: Any, unknown: Any, item: str, attributes: bool = False
+    ) -> tuple[Any, Any]:
         """The masked value and its ``after_unknown``, built in one walk.
 
         Every ``after_unknown`` leaf becomes a bool, and a subtree under a
         mask is a single bool, so keys of a sensitive map that is still
-        unknown never show.
+        unknown never show. ``item`` names what the masks are noted against;
+        ``attributes`` says the top level is a resource's attributes.
         """
-        masked, unknown_view = self._view(value, marks, unknown)
+        self._item, self._attributes = item, attributes
+        masked, unknown_view = self._view(value, marks, unknown, ())
 
         return (None if masked is _MISSING else masked), unknown_view
 
-    def _view(self, value: Any, marks: Any, unknown: Any) -> tuple[Any, Any]:
+    def _view(
+        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+    ) -> tuple[Any, Any]:
         if _masks_whole(value, marks):
-            return (_MISSING if value is _MISSING else MASKED), _any_true(unknown)
+            if value is _MISSING:
+                return _MISSING, _any_true(unknown)
+
+            self.note(self._item, "value", path, Rule.MARK)
+
+            return MASKED, _any_true(unknown)
 
         if isinstance(value, dict) or (value is _MISSING and isinstance(unknown, dict)):
-            return self._view_map(value, marks, unknown)
+            return self._view_map(value, marks, unknown, path)
 
         if isinstance(value, list) or (value is _MISSING and isinstance(unknown, list)):
-            return self._view_list(value, marks, unknown)
+            return self._view_list(value, marks, unknown, path)
 
-        if value is not _MISSING and self.matches(value):
-            value = MASKED
+        if value is not _MISSING:
+            match = self.matches(value)
+
+            if match:
+                self.note(self._item, "value", path, match.rule, match)
+                value = MASKED
 
         return value, _any_true(unknown)
 
-    def _view_map(self, value: Any, marks: Any, unknown: Any) -> tuple[Any, Any]:
+    def _view_map(
+        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+    ) -> tuple[Any, Any]:
         values = value if isinstance(value, dict) else {}
         unknowns = unknown if isinstance(unknown, dict) else {}
         sub_marks = marks if isinstance(marks, dict) else {}
@@ -900,9 +1417,14 @@ class _Secrets:
         out_value: dict[str, Any] = {}
         out_unknown: dict[str, Any] = {}
 
-        for key, name in self._key_names(values.keys() | unknowns.keys()).items():
+        names = self._key_names(values.keys() | unknowns.keys(), path)
+
+        for key, name in names.items():
             sub_value, sub_unknown = self._view(
-                values.get(key, _MISSING), sub_marks.get(key), unknowns.get(key)
+                values.get(key, _MISSING),
+                sub_marks.get(key),
+                unknowns.get(key),
+                (*path, name),
             )
 
             if sub_value is not _MISSING:
@@ -918,7 +1440,9 @@ class _Secrets:
             out_unknown if isinstance(unknown, dict) else unknown is True
         )
 
-    def _view_list(self, value: Any, marks: Any, unknown: Any) -> tuple[Any, Any]:
+    def _view_list(
+        self, value: Any, marks: Any, unknown: Any, path: tuple[str | int, ...]
+    ) -> tuple[Any, Any]:
         values = value if isinstance(value, list) else []
         unknowns = unknown if isinstance(unknown, list) else []
         sub_marks = marks if isinstance(marks, list) else []
@@ -931,6 +1455,7 @@ class _Secrets:
                 values[i] if i < len(values) else _MISSING,
                 sub_marks[i] if i < len(sub_marks) else None,
                 unknowns[i] if i < len(unknowns) else None,
+                (*path, i),
             )
 
             if sub_value is not _MISSING:
@@ -945,3 +1470,10 @@ class _Secrets:
         return out_value, (
             out_unknown if isinstance(unknown, list) else unknown is True
         )
+
+
+def _remember(table: dict[Any, list[_Found]], key: Any, found: _Found) -> None:
+    places = table.setdefault(key, [])
+
+    if found not in places:
+        places.append(found)

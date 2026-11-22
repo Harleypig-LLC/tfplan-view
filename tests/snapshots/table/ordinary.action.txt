@@ -1,0 +1,13 @@
+┌──────────┬────────┬────────────────┬────────────────────────────────┬────────┐
+│ CONFIG   │ ACTION │ TYPE           │ ADDRESS                        │ DETAIL │
+├──────────┼────────┼────────────────┼────────────────────────────────┼────────┤
+│ ordinary │ create │ terraform_data │ terraform_data.copy            │        │
+│ ordinary │ create │ terraform_data │ module.modules["a.example"].   │        │
+│          │        │                │ terraform_data.data            │        │
+│ ordinary │ create │ terraform_data │ module.modules["b.example"].   │        │
+│          │        │                │ terraform_data.data            │        │
+│ ordinary │ create │                │ output.hosts                   │        │
+│ ordinary │ create │                │ output.modules                 │        │
+└──────────┴────────┴────────────────┴────────────────────────────────┴────────┘
+
+Summary: 0 failed; 1 with changes (+3 outputs=2); 0 clean
