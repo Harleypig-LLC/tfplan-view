@@ -1,8 +1,9 @@
 """The interactive interface: the tree view as a Textual app.
 
-The tree is the same one :mod:`tfplan_view.render_tree` prints, nested the
-same way (config, action, module path, entries; or action first), with
-keys to switch the grouping and the detail and to expand and collapse it.
+The tree nests by config, action, module path and entries (or action
+first), the layout :mod:`tfplan_view.render_tree` printed before it drew
+addresses as object paths, with keys to switch the grouping and the
+detail and to expand and collapse it.
 
 Textual is the optional ``tui`` extra, so nothing here imports it until
 :func:`make_app` runs; without it that raises :class:`TextualMissing`.

@@ -1,7 +1,7 @@
 # The interactive interface
 
-`tfplan-view --interactive` opens the same tree the text output prints, in
-a terminal window you can move around in: switch the grouping and the
+`tfplan-view --interactive` opens a tree of the plans in a terminal
+window you can move around in: switch the grouping and the
 detail without re-running, and fold away the parts you have read.
 
 ## Install the extra
@@ -53,8 +53,10 @@ with shift held.
 
 ## What each view shows
 
-The tree nests exactly as the text output does (see *What it shows* in the
-README), one line per node:
+The tree nests by module address, with each level's resources listed by
+name. That is the layout the printed tree had before it became an object
+path (see *What it shows* in the README), and it is the one this interface
+keeps for now. One line per node:
 
 - **Grouped by config**: each config, with its counts, then its actions,
   then its module path (a module call's name, then its `for_each` or
@@ -83,7 +85,7 @@ says which grouping and view are showing.
 ## Secrets and plan text
 
 The interface is built from the same masked model as every other output,
-so a secret shows as `(sensitive)` here too; *Plans contain secrets* in
+so a secret shows as `<masked>` here too; *Plans contain secrets* in
 the README says what is masked and what cannot be.
 
 Every string from a plan is shown as written. A plan value that looks like
