@@ -1,0 +1,198 @@
+import subprocess
+import sys
+
+import pytest
+
+from tfplan_view import __version__
+from tfplan_view.cli import EXIT_INPUT, EXIT_USAGE, build_parser, main
+
+
+def run(capsys, *argv):
+    """Run main() and return (status, stdout, stderr), whichever way it exits."""
+    try:
+        status = main(list(argv))
+    except SystemExit as exc:
+        status = exc.code
+
+    out, err = capsys.readouterr()
+
+    return status, out, err
+
+
+# --- parsing ---------------------------------------------------------------
+
+
+def test_defaults_are_tree_and_config():
+    args = build_parser().parse_args(["a=b.json"])
+
+    assert args.format == "tree"
+    assert args.group == "config"
+    assert not args.detailed
+    assert not args.interactive
+    assert not args.no_color
+    assert args.sources == ["a=b.json"]
+
+
+def test_every_option_parses():
+    args = build_parser().parse_args(
+        [
+            "--format",
+            "table",
+            "--group",
+            "action",
+            "--detailed",
+            "--interactive",
+            "--no-color",
+            "a=b.json",
+            "c=!",
+            "plans",
+        ]
+    )
+
+    assert args.format == "table"
+    assert args.group == "action"
+    assert args.detailed and args.interactive and args.no_color
+    assert args.sources == ["a=b.json", "c=!", "plans"]
+
+
+def test_help_exits_zero_and_documents_the_contract(capsys):
+    status, out, _ = run(capsys, "--help")
+
+    assert status == 0
+    assert "NAME=PATH" in out
+    assert "NAME=!" in out
+    assert "DIR/<name>.failed" in out
+    assert "--format {tree,table}" in out
+    assert "--group {config,action}" in out
+
+
+def test_version(capsys):
+    status, out, _ = run(capsys, "--version")
+
+    assert status == 0
+    assert __version__ in out
+
+
+# --- usage errors: exit 2 --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["--format", "json", "a=b.json"],
+        ["--group", "type", "a=b.json"],
+        ["--bogus", "a=b.json"],
+    ],
+    ids=["no-source", "bad-format", "bad-group", "unknown-option"],
+)
+def test_argparse_usage_errors_exit_2(capsys, argv):
+    status, out, err = run(capsys, *argv)
+
+    assert status == EXIT_USAGE
+    assert out == ""
+    assert "usage:" in err
+
+
+@pytest.mark.parametrize(
+    "source", ["=plan.json", "servers="], ids=["empty-name", "empty-path"]
+)
+def test_malformed_source_exits_2(capsys, source):
+    status, out, err = run(capsys, source)
+
+    assert status == EXIT_USAGE
+    assert out == ""
+    assert "usage:" in err
+
+
+def test_duplicate_name_exits_2(capsys, tmp_path, write_plan):
+    write_plan("servers.json")
+
+    status, _, err = run(capsys, f"servers={tmp_path}/servers.json", str(tmp_path))
+
+    assert status == EXIT_USAGE
+    assert "'servers' given more than once" in err
+
+
+# --- input errors: exit 1 --------------------------------------------------
+
+
+def test_missing_plan_file_exits_1(capsys, tmp_path):
+    status, out, err = run(capsys, f"servers={tmp_path}/nope.json")
+
+    assert status == EXIT_INPUT
+    assert out == ""
+    assert "servers:" in err
+
+
+def test_missing_directory_exits_1(capsys, tmp_path):
+    status, _, err = run(capsys, str(tmp_path / "nope"))
+
+    assert status == EXIT_INPUT
+    assert "not a directory" in err
+
+
+def test_invalid_json_exits_1_without_echoing_it(capsys, tmp_path):
+    path = tmp_path / "servers.json"
+    path.write_text('{"password": "s3cr3t-value", ', encoding="utf-8")
+
+    status, out, err = run(capsys, f"servers={path}")
+
+    assert status == EXIT_INPUT
+    assert "not JSON" in err
+    assert "s3cr3t-value" not in out + err
+
+
+@pytest.mark.parametrize(
+    "data",
+    [[], "plan", {"values": {}}],
+    ids=["list", "string", "state-not-plan"],
+)
+def test_json_that_is_not_a_plan_exits_1(capsys, write_plan, data):
+    path = write_plan("servers.json", data)
+
+    status, _, err = run(capsys, f"servers={path}")
+
+    assert status == EXIT_INPUT
+    assert "not plan JSON" in err
+
+
+def test_one_bad_plan_among_good_ones_exits_1(capsys, tmp_path, write_plan):
+    good = write_plan("good.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("nope", encoding="utf-8")
+
+    status, _, err = run(capsys, f"good={good}", f"bad={bad}")
+
+    assert status == EXIT_INPUT
+    assert "bad:" in err
+
+
+# --- rendering stub --------------------------------------------------------
+
+
+def test_valid_input_reaches_the_rendering_stub(capsys, tmp_path, write_plan):
+    path = write_plan("servers.json")
+
+    status, out, err = run(capsys, f"servers={path}", "domains=!")
+
+    # Nothing on stdout: an empty render must never read as a clean plan.
+    assert status == EXIT_INPUT
+    assert out == ""
+    assert "read 2 plan(s)" in err
+    assert "not implemented" in err
+
+
+# --- the console entry point -----------------------------------------------
+
+
+def test_python_dash_m_runs_the_cli():
+    result = subprocess.run(
+        [sys.executable, "-m", "tfplan_view", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "usage: tfplan-view" in result.stdout
