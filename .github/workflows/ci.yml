@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+# Explicit, so a failed first stage of a pipe fails its step (pipefail).
+defaults:
+  run:
+    shell: bash
+
+env:
+  MARKDOWNLINT_IMAGE: davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889
+
 jobs:
   # One job, so the required check has one stable name (`ci`) that a matrix
   # would split into one check per Python version.
@@ -38,6 +46,17 @@ jobs:
           ln -s "$RUNNER_TEMP/poetry/bin/poetry" "$RUNNER_TEMP/bin/poetry"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      # Downloads only, keyed on the lock file; the venvs are rebuilt by
+      # `poetry sync` every run, so a stale one can never be reused.
+      - name: Cache Poetry downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pypoetry/cache
+            ~/.cache/pypoetry/artifacts
+          key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
+          restore-keys: poetry-${{ runner.os }}-
+
       # Fails when poetry.lock is out of step with pyproject.toml.
       - name: Check the lock file
         run: poetry check --lock
@@ -49,14 +68,43 @@ jobs:
           poetry run ruff check .
           poetry run ruff format --check .
 
+      - name: Type-check (pyright)
+        run: poetry run pyright
+
+      # The same pins as the markdownlint hook in .pre-commit-config.yaml.
+      - name: Lint Markdown (markdownlint, prose wrap)
+        run: |
+          mapfile -t docs < <(git ls-files '*.md')
+          docker run --rm --network=none -v "$PWD:/workdir:ro" -w /workdir \
+            "$MARKDOWNLINT_IMAGE" "${docs[@]}"
+          .github/scripts/prose-wrap "${docs[@]}"
+
+      # Under an empty TMPDIR of its own, which must still be empty after:
+      # a test run leaves the temp directory as it found it.
       - name: Test on Python 3.11
         run: |
           poetry env use python3.11
           poetry sync --extras tui
+          export TMPDIR="$RUNNER_TEMP/tmp-3.11"
+          mkdir "$TMPDIR"
           poetry run pytest
+          leftover=$(find "$TMPDIR" -mindepth 1 -print -quit)
+          if [[ -n $leftover ]]; then
+            echo "::error::the test run left $leftover in TMPDIR"
+            exit 1
+          fi
 
+      # Under an empty TMPDIR of its own, which must still be empty after:
+      # a test run leaves the temp directory as it found it.
       - name: Test on Python 3.14
         run: |
           poetry env use python3.14
           poetry sync --extras tui
+          export TMPDIR="$RUNNER_TEMP/tmp-3.14"
+          mkdir "$TMPDIR"
           poetry run pytest
+          leftover=$(find "$TMPDIR" -mindepth 1 -print -quit)
+          if [[ -n $leftover ]]; then
+            echo "::error::the test run left $leftover in TMPDIR"
+            exit 1
+          fi

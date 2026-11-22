@@ -25,7 +25,7 @@ tui = ["textual>=8"]
 tfplan-view = "tfplan_view.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff==0.17.6"]
+dev = ["pyright==1.1.414", "pytest>=9", "ruff==0.17.6"]
 
 [tool.poetry]
 packages = [{ include = "tfplan_view", from = "src" }]
@@ -38,6 +38,11 @@ python = ">=3.11,<4.0"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers"]
+
+# The CI gate: every first-party file, in the default (standard) mode.
+[tool.pyright]
+include = ["src", "tests", ".github/scripts/prose-wrap", "tests/fixtures/generate"]
+pythonVersion = "3.11"
 
 [tool.ruff]
 line-length = 88

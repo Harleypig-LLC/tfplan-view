@@ -455,7 +455,7 @@ def make_app(
             await self.show(self.group)
 
         @property
-        def tree(self) -> PlanTree:
+        def current_tree(self) -> PlanTree:
             """The tree showing now."""
             return self.trees[self.group]
 
@@ -477,7 +477,7 @@ def make_app(
 
             self.group = group
             self._describe("g", "toggle_group", group_text(group))
-            self.tree.focus()
+            self.current_tree.focus()
 
         def _describe(self, key: str, action: str, description: str) -> None:
             # Textual has no public way to change a binding's description;
@@ -498,12 +498,12 @@ def make_app(
             self._describe("o", "toggle_outputs", outputs_text(self.outputs))
 
         def action_expand_all(self) -> None:
-            self.tree.fill_all(self.tree.root)
-            self.tree.root.expand_all()
+            self.current_tree.fill_all(self.current_tree.root)
+            self.current_tree.root.expand_all()
 
         def action_collapse_all(self) -> None:
             # The root is hidden, so it stays open and its children close.
-            for child in self.tree.root.children:
+            for child in self.current_tree.root.children:
                 child.collapse_all()
 
     return PlanApp()

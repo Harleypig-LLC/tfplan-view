@@ -198,7 +198,7 @@ class Refuse:
         return None
 
 
-def refuse(monkeypatch, name, *forget, error=ModuleNotFoundError):
+def refuse(monkeypatch, name, *forget, error: type[ImportError] = ModuleNotFoundError):
     """Make ``name`` unimportable, dropping it and ``forget`` from the cache."""
     for module in (name, *forget):
         monkeypatch.delitem(sys.modules, module, raising=False)
@@ -261,11 +261,11 @@ def walk(node):
 
 
 def labels(app) -> list[str]:
-    return [node.label.plain for node in walk(app.tree.root)]
+    return [node.label.plain for node in walk(app.current_tree.root)]
 
 
 def top_labels(app) -> list[str]:
-    return [node.label.plain for node in app.tree.root.children]
+    return [node.label.plain for node in app.current_tree.root.children]
 
 
 def status(app) -> str:
@@ -283,7 +283,9 @@ def screen_lines(tree) -> list[str]:
 
 
 def find(app, prefix):
-    return next(n for n in walk(app.tree.root) if n.label.plain.startswith(prefix))
+    return next(
+        n for n in walk(app.current_tree.root) if n.label.plain.startswith(prefix)
+    )
 
 
 async def expand_all(pilot):
@@ -313,11 +315,11 @@ def test_app_opens_collapsed_one_line_per_config_in_one_column():
     app = tui.make_app(configs, group="config")
 
     async def steps(pilot):
-        tops = app.tree.root.children
+        tops = app.current_tree.root.children
         return (
             [n.is_expanded for n in tops],
             [n.label.plain for n in tops],
-            screen_lines(app.tree),
+            screen_lines(app.current_tree),
         )
 
     expanded, tops, lines = run(app, steps)
@@ -345,7 +347,7 @@ def test_a_marker_or_its_blank_comes_first_at_every_depth():
 
     async def steps(pilot):
         await expand_all(pilot)
-        return screen_lines(app.tree)
+        return screen_lines(app.current_tree)
 
     lines = [GLYPHS.sub("", line) for line in run(app, steps) if line]
     marks = {line[:2] for line in lines}
@@ -363,7 +365,7 @@ def test_children_are_added_only_when_their_branch_opens():
     app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        before = [len(n.children) for n in app.tree.root.children]
+        before = [len(n.children) for n in app.current_tree.root.children]
         modules = find(app, "modules")
         modules.expand()
         await pilot.pause()
@@ -392,12 +394,12 @@ def test_switching_the_grouping_rebuilds_nothing(monkeypatch):
     app = tui.make_app(every_case(), group="config")
 
     async def steps(pilot):
-        first = app.tree
+        first = app.current_tree
         nodes = list(first.root.children)
         await pilot.press("g")
-        second = app.tree
+        second = app.current_tree
         await pilot.press("g", "g")
-        return first, nodes, second, app.tree, list(first.root.children)
+        return first, nodes, second, app.current_tree, list(first.root.children)
 
     first, nodes, second, again, later = run(app, steps)
 
@@ -511,7 +513,7 @@ def test_a_config_changing_only_outputs_opens_once_they_are_shown():
     app = tui.make_app([output_only()], group="config")
 
     async def steps(pilot):
-        node = app.tree.root.children[0]
+        node = app.current_tree.root.children[0]
         closed = node.allow_expand
         await pilot.press("o")
         node.expand()
@@ -545,7 +547,7 @@ def test_the_summary_counts_and_is_set_apart():
             summary.styles.border_bottom[0],
             summary.styles.background,
             footer.styles.background,
-            app.tree.styles.background,
+            app.current_tree.styles.background,
         )
 
     line, top, bottom, background, menu_background, tree_background = run(app, steps)
@@ -574,11 +576,13 @@ def test_a_double_click_opens_the_whole_subtree_then_closes_it():
         modules = find(app, "modules")
         # Column 4 is on the name, not the marker.
         at = (4, modules.line)
-        await pilot.click(app.tree, offset=at, times=2)
+        await pilot.click(app.current_tree, offset=at, times=2)
         await pilot.pause()
         opened = modules.is_expanded, [n.is_expanded for n in subtree(modules)]
-        others = [n.is_expanded for n in app.tree.root.children if n is not modules]
-        await pilot.click(app.tree, offset=at, times=2)
+        others = [
+            n.is_expanded for n in app.current_tree.root.children if n is not modules
+        ]
+        await pilot.click(app.current_tree, offset=at, times=2)
         await pilot.pause()
         closed = modules.is_expanded, [n.is_expanded for n in subtree(modules)]
         return opened, others, closed
@@ -599,7 +603,7 @@ def test_a_single_click_opens_one_level():
 
     async def steps(pilot):
         modules = find(app, "modules")
-        await pilot.click(app.tree, offset=(4, modules.line))
+        await pilot.click(app.current_tree, offset=(4, modules.line))
         await pilot.pause()
         return modules.is_expanded, [n.is_expanded for n in subtree(modules)]
 
@@ -619,10 +623,10 @@ def test_expand_and_collapse_all():
 
     async def steps(pilot):
         await expand_all(pilot)
-        opened = expanded(app.tree.root)
+        opened = expanded(app.current_tree.root)
         await pilot.press("c")
-        closed = expanded(app.tree.root)
-        return opened, closed, app.tree.root.is_expanded
+        closed = expanded(app.current_tree.root)
+        return opened, closed, app.current_tree.root.is_expanded
 
     opened, closed, root_open = run(app, steps)
 
@@ -711,9 +715,9 @@ def test_switching_the_grouping_keeps_folds_and_cursor():
         find(app, "every_action").expand()
         await pilot.pause()
         modules = find(app, "modules")
-        app.tree.move_cursor(modules)
+        app.current_tree.move_cursor(modules)
         await pilot.pause()
-        assert app.tree.cursor_node is modules
+        assert app.current_tree.cursor_node is modules
 
         await pilot.press("g", "g")
         await pilot.pause()
@@ -721,7 +725,7 @@ def test_switching_the_grouping_keeps_folds_and_cursor():
         return (
             find(app, "every_action").is_expanded,
             find(app, "modules").is_expanded,
-            app.tree.cursor_node.label.plain,
+            app.current_tree.cursor_node.label.plain,
         )
 
     opened, other, cursor = run(app, steps)
@@ -737,7 +741,7 @@ def test_long_labels_scroll_horizontally():
 
     async def steps(pilot):
         await expand_all(pilot)
-        tree = app.tree
+        tree = app.current_tree
         widest = max(len(label) for label in labels(app))
         before = tree.scroll_x
         tree.scroll_right(animate=False)

@@ -23,3 +23,29 @@ repos:
       - id: ruff-check
       - id: ruff-format
         args: [--check]
+
+  # Docker images pinned by tag and digest, the same pins CI runs: hadolint
+  # as in .github/workflows/image.yml, markdownlint as in ci.yml. Bump each
+  # in both places together.
+  - repo: local
+    hooks:
+      - id: hadolint
+        name: hadolint
+        language: docker_image
+        entry: >-
+          --network=none
+          ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+          hadolint
+        files: (^|/)Dockerfile$
+      - id: markdownlint
+        name: markdownlint
+        language: docker_image
+        entry: >-
+          --network=none
+          davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889
+        types: [markdown]
+      - id: prose-wrap
+        name: prose wrap (78 columns)
+        language: script
+        entry: .github/scripts/prose-wrap
+        types: [markdown]
