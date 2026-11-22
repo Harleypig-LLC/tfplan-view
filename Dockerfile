@@ -13,8 +13,6 @@ ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:9aaa474097d094040649f2162a627
 #############################################################################
 FROM ${PYTHON_IMAGE} AS build
 
-# Keep in step with POETRY_VERSION in .github/workflows/ci.yml.
-ARG POETRY_VERSION=2.5.1
 # The interactive interface is one extra; carrying it costs ~6 MB compressed.
 ARG EXTRAS=tui
 
@@ -23,7 +21,9 @@ ENV PIP_NO_CACHE_DIR=1 \
     POETRY_NO_INTERACTION=1 \
     VIRTUAL_ENV=/opt/venv
 
-RUN pip install "poetry==${POETRY_VERSION}" \
+# Poetry's version and hashes live in this file alone, shared with CI.
+COPY .github/requirements/poetry.txt /tmp/poetry.txt
+RUN pip install --require-hashes --no-deps -r /tmp/poetry.txt \
     && python -m venv --without-pip "$VIRTUAL_ENV"
 
 WORKDIR /src
@@ -50,10 +50,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Debian security fixes land before the base is rebuilt, so take the ones
 # from the security pocket here. Only those: a full upgrade also pulls the
 # point release (libc, openssl), ~30 MB of new layer for no scanned fix.
+# dist-upgrade, so a fix that needs a new dependency is not held back.
 # The base's pip is never used at run time; removing it drops it from the
 # image and from every scan of it.
 RUN apt-get update \
-    && apt-get --simulate upgrade \
+    && apt-get --simulate dist-upgrade \
        | awk '/^Inst / && /Debian-Security:/ { print $2 }' > /tmp/security \
     && if [[ -s /tmp/security ]]; then \
          xargs --arg-file=/tmp/security \

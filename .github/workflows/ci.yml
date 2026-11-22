@@ -8,15 +8,12 @@ on:
 permissions:
   contents: read
 
-env:
-  POETRY_VERSION: "2.5.1"
-
 jobs:
   # One job, so the required check has one stable name (`ci`) that a matrix
   # would split into one check per Python version.
   ci:
     name: ci
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,8 +26,17 @@ jobs:
             3.11
             3.14
 
+      # Its own venv, from the hashed pins the Dockerfile also uses. Only
+      # the poetry executable goes on PATH, so the venv's python does not
+      # shadow the ones setup-python installed.
       - name: Install Poetry
-        run: pipx install "poetry==$POETRY_VERSION"
+        run: |
+          python3.14 -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --no-deps \
+            -r .github/requirements/poetry.txt
+          mkdir "$RUNNER_TEMP/bin"
+          ln -s "$RUNNER_TEMP/poetry/bin/poetry" "$RUNNER_TEMP/bin/poetry"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # Fails when poetry.lock is out of step with pyproject.toml.
       - name: Check the lock file

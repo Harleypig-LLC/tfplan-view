@@ -6,5 +6,6 @@
 !README.md
 !LICENSE
 !src/
+!.github/requirements/poetry.txt
 **/__pycache__
 **/*.py[cod]
