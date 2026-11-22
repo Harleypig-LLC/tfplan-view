@@ -1,11 +1,11 @@
 create  +3 outputs=2
 └── ordinary  +3 outputs=2
     ├── modules
-    │   ├── "a.example"
+    │   ├── a.example
     │   │   └── input
     │   │       ├── host = "a.example"
     │   │       └── settings = <masked new data>
-    │   └── "b.example"
+    │   └── b.example
     │       └── input
     │           ├── host = "b.example"
     │           └── settings = <masked new data>

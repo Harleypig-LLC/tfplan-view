@@ -40,8 +40,8 @@ The core needs Python 3.11 or later and one runtime dependency, Pydantic
 
 ```text
 tfplan-view [--format tree|table] [--group config|action] [--detailed]
-            [--interactive] [--explain-masking] [--no-color] [--ascii]
-            [--no-wrap | --width N] SOURCE...
+            [--outputs] [--interactive] [--explain-masking] [--no-color]
+            [--ascii] [--no-wrap | --width N] SOURCE...
 ```
 
 Defaults: `--format tree`, `--group config`. Output goes to stdout and is
@@ -60,6 +60,12 @@ names and values never wrap. Output that is not a terminal is never wrapped, lik
 misses a wrapped address. `--no-wrap` turns wrapping off on a terminal
 too, and `--width N` wraps to `N` columns whether or not stdout is a
 terminal. Output cut short by its reader (`| head`) ends quietly, exit 0.
+
+`--outputs` shows output changes in the tree, under an `outputs` node.
+Without it the tree leaves them out, and counts them: the config line and
+the summary line carry `outputs=N` either way, so a config whose only
+change is an output reads `outputs=1`, never `clean`. The table and
+`--interactive` always show outputs and ignore the flag.
 
 `--interactive` opens a tree in a terminal interface, with keys to switch
 grouping and detail; see [`docs/interactive.md`](docs/interactive.md). It
@@ -226,8 +232,8 @@ quiet=no_changes.json broken=!`):
 ```text
 m  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
-│   └── "b.example"
+│   ├── a.example  (update)
+│   └── b.example
 │       ├── boot_disk  (create)
 │       ├── disks  (create ×2)
 │       ├── firewall  (create)
@@ -238,9 +244,7 @@ s  +1 ~3 -1 outputs=1
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
 ├── terraform_data.in_map  (update)
-├── terraform_data.top  (update)
-└── outputs
-    └── secret_out  (update)
+└── terraform_data.top  (update)
 quiet  clean
 broken  FAILED: did not plan
 
@@ -253,10 +257,13 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
 
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
-  path `hosts` → `"b.example"` → `boot_disk`.
-- **A `for_each` key is an object key**, always quoted; a masked key is
-  bare (`<masked new data>#1`). **A `count` index is an array element**, drawn
-  `-`, as in YAML.
+  path `hosts` → `b.example` → `boot_disk`.
+- **A `for_each` key is an object key**, shown bare, as `b.example`. It
+  keeps its quotes only where bare it would read as something else: a key
+  that is exactly `-`, one starting `<masked`, and an empty one. A masked
+  key is bare (`<masked new data>#1`). **A `count` index is an array
+  element**, drawn `-`, as in YAML. The table's `ADDRESS` column keeps
+  Terraform's own syntax, `module.hosts["b.example"]`.
 - **A resource's `type.name` goes when it is the only changed resource in
   its module instance**; its name only named the object it is in. Where
   the instance holds more than one, each keeps its name, qualified by type
@@ -266,7 +273,24 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
   `forgets old`, `importing`, `from <old address>` for a move, `deposed
   <id>`, and an `other` change's own actions. `no-op` and `read` changes
   are left out.
-- **Outputs** sit last, under an `outputs` node, by name.
+- **Outputs** are counted on the config line (`outputs=1` above) and
+  left out of the tree. `--outputs` puts them last, under an `outputs`
+  node, by name (`tfplan-view --width 80 --outputs s=sensitive.json`):
+
+  ```text
+  s  +1 ~3 -1 outputs=1
+  ├── terraform_data.created  (create)
+  ├── terraform_data.destroyed  (delete)
+  ├── terraform_data.in_list  (update)
+  ├── terraform_data.in_map  (update)
+  ├── terraform_data.top  (update)
+  └── outputs
+      └── secret_out  (update)
+  ```
+
+  An output says how a config's results changed rather than what
+  infrastructure changes, but another config reading it through remote
+  state can change on its next apply, which is why the count stays.
 
 The default view stops at the top-level module call, its key if it has
 one, and one level more; everything deeper rolls up into that line, its
@@ -290,12 +314,12 @@ planned values; an update or a replace shows only what changes
 ```text
 m  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
+│   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
 │   │   │       └── "db"  (added)
 │   │   └── output = (known after apply)  (was set)
-│   └── "b.example"
+│   └── b.example
 │       ├── boot_disk  (create)
 │       │   └── input = "b.example-boot"
 │       ├── disks
@@ -332,10 +356,20 @@ m  +5 ~1 -1
   ├── terraform_data.replaced_cbd  (replace, new one first)
   ```
 
+- **An element named by its `label`.** A list element, or a `count`
+  instance, whose own top level has a non-empty string `label` is drawn
+  `- <label>`, as `- ssh`, and its `label` line is left out. The `-`
+  stays, so it still reads as an element. A changed label is
+  `- http → https`, a masked one `- <masked new data>` (or
+  `<masked old data>` on a removed element), and a label that is exactly
+  `-` or starts `<masked` is quoted, as a key is. An element with no
+  label, an empty one or one that is not a string stays `-`. Only `label`
+  names an element; `name` and `id` do not.
 - List elements are paired across the change by `label`, then `name`,
   then `id`, the first that every element carries with a different value
   each. A paired element that changes shows that key and its differences,
-  as one changed element: `label = "ssh"  (changed)`. An element left
+  as one changed element: `name = "b.example"  (changed)`, or, paired by
+  `label`, on its node as `- ssh`. An element left
   unpaired on each side at the same index, as when its own key changes, is
   one element, as Terraform pairs a list by index:
   `name = "b.example" → "b.renamed"`. Lists whose elements have none of
@@ -357,7 +391,7 @@ m  +5 ~1 -1
   rotated):
 
   ```text
-      └── "one"  (update)
+      └── one  (update)
           ├── input
           │   └── -
           │       ├── name = "a.example"  (changed)
@@ -496,8 +530,8 @@ previous address is parsed and its keys are masked the same way, with the
 same numbers, so it never shows a key the current address masks. One that
 does not parse is masked whole.
 
-A mask is always bare and a plan string always quoted, so a mask never
-reads as a plan value or key spelling a marker.
+A mask is always bare, and a plan value or key that spells a marker is
+always quoted, so a mask never reads as plan text.
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
 rest of the output:

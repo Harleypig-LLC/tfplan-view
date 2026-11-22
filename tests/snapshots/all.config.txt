@@ -24,8 +24,8 @@ list_growth  +1 ~1
 └── terraform_data.zones  (create)
 modules  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
-│   └── "b.example"
+│   ├── a.example  (update)
+│   └── b.example
 │       ├── boot_disk  (create)
 │       ├── disks  (create ×2)
 │       ├── firewall  (create)
@@ -34,8 +34,8 @@ modules  +5 ~1 -1
 no_changes  clean
 ordinary  +3 outputs=2
 ├── modules
-│   ├── "a.example"  (create)
-│   └── "b.example"  (create)
+│   ├── a.example  (create)
+│   └── b.example  (create)
 ├── terraform_data.copy  (create)
 └── outputs
     ├── hosts  (create)
@@ -52,8 +52,8 @@ sensitive  +1 ~3 -1 outputs=1
     └── secret_out  (update)
 whole_marks  +3 outputs=1
 ├── hosts
-│   ├── "a.example"  (create)
-│   └── "b.example"  (create)
+│   ├── a.example  (create)
+│   └── b.example  (create)
 ├── terraform_data.accounts  (create)
 └── outputs
     └── server_configs  (create)

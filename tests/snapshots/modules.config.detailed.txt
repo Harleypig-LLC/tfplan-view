@@ -1,11 +1,11 @@
 modules  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
+│   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
 │   │   │       └── "db"  (added)
 │   │   └── output = (known after apply)  (was set)
-│   └── "b.example"
+│   └── b.example
 │       ├── boot_disk  (create)
 │       │   └── input = "b.example-boot"
 │       ├── disks

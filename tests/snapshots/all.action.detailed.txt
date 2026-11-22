@@ -17,13 +17,13 @@ create  +17 outputs=5
 │       └── input = "new"
 ├── list_growth  +1
 │   └── terraform_data.zones
-│       └── "harleydev.com"
+│       └── harleydev.com
 │           └── input
 │               ├── peer = "harleypig.dev"
 │               └── zone = "harleydev.com"
 ├── modules  +5
 │   └── hosts
-│       └── "b.example"
+│       └── b.example
 │           ├── boot_disk
 │           │   └── input = "b.example-boot"
 │           ├── disks
@@ -44,11 +44,11 @@ create  +17 outputs=5
 │                       └── "web"
 ├── ordinary  +3 outputs=2
 │   ├── modules
-│   │   ├── "a.example"
+│   │   ├── a.example
 │   │   │   └── input
 │   │   │       ├── host = "a.example"
 │   │   │       └── settings = <masked new data>
-│   │   └── "b.example"
+│   │   └── b.example
 │   │       └── input
 │   │           ├── host = "b.example"
 │   │           └── settings = <masked new data>
@@ -72,12 +72,12 @@ create  +17 outputs=5
 │                   └── <masked new data>
 └── whole_marks  +3 outputs=1
     ├── hosts
-    │   ├── "a.example"
+    │   ├── a.example
     │   │   └── input
     │   │       ├── label = "a.example"
     │   │       ├── password = <masked new data>
     │   │       └── user = "admin"
-    │   └── "b.example"
+    │   └── b.example
     │       └── input
     │           ├── label = "b.example"
     │           ├── password = <masked new data>
@@ -115,14 +115,14 @@ update  ~12 outputs=1
 │       └── output = (known after apply)  (was set)
 ├── modules  ~1
 │   └── hosts
-│       └── "a.example"
+│       └── a.example
 │           ├── input
 │           │   └── tags
 │           │       └── "db"  (added)
 │           └── output = (known after apply)  (was set)
 ├── password_changes  ~4
 │   └── terraform_data.users
-│       ├── "all"
+│       ├── all
 │       │   ├── input
 │       │   │   ├── -
 │       │   │   │   ├── name = "a.example"  (changed)
@@ -134,7 +134,7 @@ update  ~12 outputs=1
 │       │   │       ├── name = "c.example"  (changed)
 │       │   │       └── password = <masked old data> → <masked new data>
 │       │   └── output = (known after apply)  (was set)
-│       ├── "multiple"
+│       ├── multiple
 │       │   ├── input
 │       │   │   ├── -
 │       │   │   │   ├── name = "a.example"  (changed)
@@ -143,12 +143,12 @@ update  ~12 outputs=1
 │       │   │       ├── name = "b.example"  (changed)
 │       │   │       └── password = <masked old data> → <masked new data>
 │       │   └── output = (known after apply)  (was set)
-│       ├── "none"
+│       ├── none
 │       │   ├── input
 │       │   │   └── -
 │       │   │       └── name = "b.example" → "b.renamed"
 │       │   └── output = (known after apply)  (was set)
-│       └── "one"
+│       └── one
 │           ├── input
 │           │   └── -
 │           │       ├── name = "a.example"  (changed)

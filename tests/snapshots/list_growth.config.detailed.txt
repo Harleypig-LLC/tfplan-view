@@ -6,7 +6,7 @@ list_growth  +1 ~1
 │   │       └── password = <masked new data>
 │   └── output = (known after apply)  (was set)
 └── terraform_data.zones
-    └── "harleydev.com"  (create)
+    └── harleydev.com  (create)
         └── input
             ├── peer = "harleypig.dev"
             └── zone = "harleydev.com"

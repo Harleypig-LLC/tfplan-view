@@ -1,10 +1,10 @@
 ordinary  +3 outputs=2
 ├── modules
-│   ├── "a.example"  (create)
+│   ├── a.example  (create)
 │   │   └── input
 │   │       ├── host = "a.example"
 │   │       └── settings = <masked new data>
-│   └── "b.example"  (create)
+│   └── b.example  (create)
 │       └── input
 │           ├── host = "b.example"
 │           └── settings = <masked new data>

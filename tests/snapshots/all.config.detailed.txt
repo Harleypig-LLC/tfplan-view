@@ -71,18 +71,18 @@ list_growth  +1 ~1
 │   │       └── password = <masked new data>
 │   └── output = (known after apply)  (was set)
 └── terraform_data.zones
-    └── "harleydev.com"  (create)
+    └── harleydev.com  (create)
         └── input
             ├── peer = "harleypig.dev"
             └── zone = "harleydev.com"
 modules  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
+│   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
 │   │   │       └── "db"  (added)
 │   │   └── output = (known after apply)  (was set)
-│   └── "b.example"
+│   └── b.example
 │       ├── boot_disk  (create)
 │       │   └── input = "b.example-boot"
 │       ├── disks
@@ -106,11 +106,11 @@ modules  +5 ~1 -1
 no_changes  clean
 ordinary  +3 outputs=2
 ├── modules
-│   ├── "a.example"  (create)
+│   ├── a.example  (create)
 │   │   └── input
 │   │       ├── host = "a.example"
 │   │       └── settings = <masked new data>
-│   └── "b.example"  (create)
+│   └── b.example  (create)
 │       └── input
 │           ├── host = "b.example"
 │           └── settings = <masked new data>
@@ -128,7 +128,7 @@ ordinary  +3 outputs=2
             └── "b.example"
 password_changes  ~4
 └── terraform_data.users
-    ├── "all"  (update)
+    ├── all  (update)
     │   ├── input
     │   │   ├── -
     │   │   │   ├── name = "a.example"  (changed)
@@ -140,7 +140,7 @@ password_changes  ~4
     │   │       ├── name = "c.example"  (changed)
     │   │       └── password = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
-    ├── "multiple"  (update)
+    ├── multiple  (update)
     │   ├── input
     │   │   ├── -
     │   │   │   ├── name = "a.example"  (changed)
@@ -149,12 +149,12 @@ password_changes  ~4
     │   │       ├── name = "b.example"  (changed)
     │   │       └── password = <masked old data> → <masked new data>
     │   └── output = (known after apply)  (was set)
-    ├── "none"  (update)
+    ├── none  (update)
     │   ├── input
     │   │   └── -
     │   │       └── name = "b.example" → "b.renamed"
     │   └── output = (known after apply)  (was set)
-    └── "one"  (update)
+    └── one  (update)
         ├── input
         │   └── -
         │       ├── name = "a.example"  (changed)
@@ -184,12 +184,12 @@ sensitive  +1 ~3 -1 outputs=1
     └── secret_out = <masked old data> → <masked new data>  (update)
 whole_marks  +3 outputs=1
 ├── hosts
-│   ├── "a.example"  (create)
+│   ├── a.example  (create)
 │   │   └── input
 │   │       ├── label = "a.example"
 │   │       ├── password = <masked new data>
 │   │       └── user = "admin"
-│   └── "b.example"  (create)
+│   └── b.example  (create)
 │       └── input
 │           ├── label = "b.example"
 │           ├── password = <masked new data>

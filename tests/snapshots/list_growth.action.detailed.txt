@@ -1,7 +1,7 @@
 create  +1
 └── list_growth  +1
     └── terraform_data.zones
-        └── "harleydev.com"
+        └── harleydev.com
             └── input
                 ├── peer = "harleypig.dev"
                 └── zone = "harleydev.com"

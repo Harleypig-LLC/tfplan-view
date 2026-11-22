@@ -1,7 +1,7 @@
 create  +5
 └── modules  +5
     └── hosts
-        └── "b.example"
+        └── b.example
             ├── boot_disk
             ├── disks  (×2)
             ├── firewall
@@ -9,7 +9,7 @@ create  +5
 update  ~1
 └── modules  ~1
     └── hosts
-        └── "a.example"
+        └── a.example
 delete  -1
 └── modules  -1
     └── terraform_data.worker

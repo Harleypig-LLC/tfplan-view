@@ -76,8 +76,15 @@ def tree(*changes, outputs=(), detailed=False, group: GroupBy = "config", ascii=
     config = ConfigPlan(
         name="c", failed=False, changes=tuple(changes), outputs=tuple(outputs)
     )
+    # Shown, since these tests are about how the outputs node is drawn.
     text = render_tree(
-        [config], group=group, detailed=detailed, color=False, ascii=ascii, width=None
+        [config],
+        group=group,
+        detailed=detailed,
+        color=False,
+        ascii=ascii,
+        width=None,
+        outputs=True,
     )
 
     # Drop the summary line and the blank line before it.
@@ -99,14 +106,14 @@ def test_nested_modules_drop_the_module_keyword_and_the_lone_resource():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        └── firewall  (create)",
     ]
 
 
 def test_a_for_each_key_is_an_object_key_and_a_count_index_an_element():
     # Red if a count index is shown as `[0]` rather than an element `-`, or a
-    # for_each key unquoted.
+    # plain for_each key quoted.
     lines = tree(
         change(module=(("hosts", "a.example"), ("disk", 0))),
         change(module=(("hosts", "a.example"), ("disk", 1))),
@@ -115,11 +122,48 @@ def test_a_for_each_key_is_an_object_key_and_a_count_index_an_element():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        └── disk",
         "            ├── -  (create)",
         "            └── -  (create)",
     ]
+
+
+def _key_line(key):
+    lines = tree(change(type_="x_thing", name="this", index=key), detailed=True)
+
+    return lines[1]
+
+
+@pytest.mark.parametrize("key", ["harleydev.com", "a b", 'say "hi"', "-x", "masked"])
+def test_a_for_each_key_is_bare(key):
+    # Red if a plain key is quoted, as the address syntax would write it (#38).
+    assert _key_line(key) == f"    └── {key}  (create)"
+
+
+@pytest.mark.parametrize(
+    "key", ["-", "<masked new data>", "<masked old data>", "<masked", "<maskedx", ""]
+)
+def test_a_key_that_would_read_as_something_else_keeps_its_quotes(key):
+    # Red if `-` (the element marker), a plan key spelling a mask, or an
+    # empty key, which would leave no label, is drawn bare.
+    assert _key_line(key) == f'    └── "{key}"  (create)'
+
+
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [("a\nb", "a\\nb"), ("a\x1bb", "a\\x1bb"), ("a\u202eb", "a\\u202eb")],
+)
+def test_a_bare_key_still_escapes_control_and_format_characters(key, shown):
+    # Red if dropping the quotes also drops the escaping: a newline would
+    # forge a tree line, an ESC drive the terminal.
+    assert _key_line(key) == f"    └── {shown}  (create)"
+
+
+def test_a_bare_key_doubles_a_backslash():
+    # Red if the backslash is not doubled, so a key spelling `\n` would
+    # read as an escape this tool made.
+    assert _key_line("a\\nb") == "    └── a\\\\nb  (create)"
 
 
 def test_a_root_resource_keeps_type_and_name():
@@ -143,7 +187,7 @@ def test_two_resources_in_one_instance_keep_their_names():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        ├── boot  (create)",
         "        └── vm  (create)",
     ]
@@ -287,15 +331,13 @@ def test_list_elements_pair_by_label():
     assert lines == [
         "└── x_thing.this  (update)",
         "    └── rules",
-        "        ├── -",
-        '        │   ├── label = "ssh"  (changed)',
+        "        ├── - ssh",
         "        │   └── ipv4",
         '        │       ├── "0.0.0.0/0"  (removed)',
         '        │       └── "10.0.0.1/32"  (added)',
-        "        └── -  (added)",
+        "        └── - https  (added)",
         "            ├── ipv4",
         '            │   └── "0.0.0.0/0"',
-        '            ├── label = "https"',
         '            └── ports = "443"',
     ]
 
@@ -328,6 +370,191 @@ def test_elements_with_no_pairing_key_are_whole():
     ]
 
 
+# --- an element named by its label (#39) -----------------------------------
+
+
+def _rules(*labels):
+    return {"inbound": [{"label": lb, "protocol": "TCP"} for lb in labels]}
+
+
+def test_list_elements_show_their_label():
+    # Red if an element's label is not put on its node, or its own
+    # `label = ...` line is kept as well.
+    lines = tree(change(after=_rules("ssh", "http", "https", "icmp")), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        "    └── inbound",
+        "        ├── - ssh",
+        '        │   └── protocol = "TCP"',
+        "        ├── - http",
+        '        │   └── protocol = "TCP"',
+        "        ├── - https",
+        '        │   └── protocol = "TCP"',
+        "        └── - icmp",
+        '            └── protocol = "TCP"',
+    ]
+
+
+def test_an_element_with_only_a_label_is_still_shown():
+    # Red if dropping the label line leaves an empty element that is cut.
+    assert tree(change(after={"l": [{"label": "ssh"}]}), detailed=True) == [
+        "└── x_thing.this  (create)",
+        "    └── l",
+        "        └── - ssh",
+    ]
+
+
+@pytest.mark.parametrize("detailed", [False, True], ids=["compact", "detailed"])
+def test_a_count_instance_shows_its_label(detailed):
+    # Red if a count index is drawn `-` when its resource has a label, or
+    # its label line repeats under it.
+    lines = tree(
+        change(
+            module=(("hosts", None),),
+            index=0,
+            after={"label": "harleydev-com-boot", "size": 10},
+        ),
+        detailed=detailed,
+    )
+
+    head = ["└── hosts", "    └── - harleydev-com-boot  (create)"]
+
+    assert lines == ([*head, "        └── size = 10"] if detailed else head)
+
+
+def test_a_count_module_instance_holding_one_resource_shows_its_label():
+    # module.boot_disk[0].x_thing.this: the resource's own step is gone,
+    # so the instance's element is the resource. Red if only a resource's
+    # own count index is labelled, as the real servers plan showed.
+    lines = tree(
+        change(module=(("boot_disk", 0),), after={"label": "a-boot", "size": 1}),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── boot_disk",
+        "    └── - a-boot  (create)",
+        "        └── size = 1",
+    ]
+
+
+def test_a_deleted_count_instance_shows_its_old_label():
+    lines = tree(
+        change(action=Action.DELETE, index=0, before={"label": "old-boot"}),
+        detailed=True,
+    )
+
+    assert lines == ["└── x_thing.this", "    └── - old-boot  (delete)"]
+
+
+def test_a_changed_label_shows_old_to_new_on_the_element():
+    # Red if a relabelled element loses its node (nothing else changed), or
+    # keeps an inner `label` line.
+    before = {"inbound": [{"label": "http", "ports": "80"}]}
+    after = {"inbound": [{"label": "https", "ports": "80"}]}
+    lines = tree(
+        change(action=Action.UPDATE, before=before, after=after), detailed=True
+    )
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── inbound",
+        "        └── - http → https",
+    ]
+
+
+def test_a_changed_label_shows_old_to_new_on_a_count_instance():
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            index=0,
+            before={"label": "http", "size": 1},
+            after={"label": "https", "size": 2},
+        ),
+        detailed=True,
+    )
+
+    assert lines == [
+        "└── x_thing.this",
+        "    └── - http → https  (update)",
+        "        └── size = 1 → 2",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("element", "inner"),
+    [
+        ({"protocol": "TCP"}, []),
+        ({"label": "", "protocol": "TCP"}, []),
+        ({"label": 7, "protocol": "TCP"}, ["        │   ├── label = 7"]),
+        (
+            {"label": ["a"], "protocol": "TCP"},
+            ["        │   ├── label", '        │   │   └── "a"'],
+        ),
+    ],
+    ids=["missing", "empty", "number", "list"],
+)
+def test_an_element_without_a_string_label_stays_a_bare_marker(element, inner):
+    # Red if a missing, empty or non-string label names the element.
+    lines = tree(change(after={"l": [element, {"label": "ssh"}]}), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (create)",
+        "    └── l",
+        "        ├── -",
+        *inner,
+        '        │   └── protocol = "TCP"',
+        "        └── - ssh",
+    ]
+
+
+def test_a_masked_label_names_the_element_by_its_marker():
+    # Red if a masked label is quoted, dropped, or shows the wrong side.
+    before = {"l": [{"label": MASKED_OLD, "v": 1}]}
+    after = {"l": [{"label": MASKED, "v": 2}, {"label": "kept", "v": 3}]}
+
+    created = tree(change(after=after), detailed=True)
+    updated = tree(
+        change(action=Action.UPDATE, before=before, after={"l": []}), detailed=True
+    )
+
+    assert "        ├── - <masked new data>" in created
+    assert "        └── - <masked old data>  (removed)" in updated
+
+
+def test_a_label_masked_on_both_sides_and_equal_shows_no_arrow():
+    # Red if the model's equal-masks finding is ignored for the label.
+    lines = tree(
+        change(
+            action=Action.UPDATE,
+            index=0,
+            before={"label": MASKED_OLD, "size": 1},
+            after={"label": MASKED, "size": 2},
+        ).model_copy(update={"unchanged": (("label",),)}),
+        detailed=True,
+    )
+
+    assert lines[1] == "    └── - <masked new data>  (update)"
+
+
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [
+        ("-", '"-"'),
+        ("<masked new data>", '"<masked new data>"'),
+        ("<maskedx", '"<maskedx"'),
+        ("a\nb", "a\\nb"),
+    ],
+)
+def test_a_label_that_would_read_as_something_else_is_quoted(label, shown):
+    # Red if `-` reads as a second marker, a plan label as a mask, or a
+    # control character reaches the terminal.
+    lines = tree(change(after={"l": [{"label": label}]}), detailed=True)
+
+    assert lines[-1] == f"        └── - {shown}"
+
+
 def test_masked_pairing_values_do_not_pair():
     # Two masked labels compare equal, so pairing on them would merge rules.
     before = {"l": [{"label": MASKED_OLD, "v": 1}, {"label": MASKED_OLD, "v": 3}]}
@@ -337,7 +564,7 @@ def test_masked_pairing_values_do_not_pair():
     )
 
     assert "(changed)" not in "\n".join(lines)
-    assert "        ├── -  (removed)" in lines
+    assert "        ├── - <masked old data>  (removed)" in lines
 
 
 def test_a_value_masked_on_both_sides_shows_old_to_new():
@@ -418,7 +645,7 @@ def test_the_compact_view_rolls_up_below_the_module_key_and_one_level():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         f"        ├── disk  (create, replace {TIMES}2)",
         f"        └── fw  (create {TIMES}3)",
     ]
@@ -471,7 +698,7 @@ def test_grouping_by_config_puts_the_object_under_the_config():
         width=None,
     )
 
-    assert text.startswith('c  +4 -/+2\n└── hosts\n    └── "a.example"\n')
+    assert text.startswith("c  +4 -/+2\n└── hosts\n    └── a.example\n")
 
 
 def test_grouping_by_action_drops_the_action_from_each_node():
@@ -488,13 +715,13 @@ def test_grouping_by_action_drops_the_action_from_each_node():
         "create  +4",
         "└── c  +4",
         "    └── hosts",
-        '        └── "a.example"',
+        "        └── a.example",
         "            ├── disk",
         f"            └── fw  ({TIMES}3)",
         "replace  -/+2",
         "└── c  -/+2",
         "    └── hosts",
-        '        └── "a.example"',
+        "        └── a.example",
         f"            └── disk  ({TIMES}2)",
     ]
 
@@ -544,7 +771,7 @@ def test_grouping_by_action_keeps_the_name_a_crowded_instance_shows():
         width=None,
     )
 
-    assert '        └── "a.example"\n            └── a\n' in text
+    assert "        └── a.example\n            └── a\n" in text
 
 
 # --- outputs ---------------------------------------------------------------
@@ -730,7 +957,7 @@ def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
     text, _ = _fixture("list_growth", tool)
 
     assert (
-        '└── terraform_data.zones\n    └── "harleydev.com"  (create)\n'
+        "└── terraform_data.zones\n    └── harleydev.com  (create)\n"
         "        └── input\n"
         '            ├── peer = "harleypig.dev"\n'
         '            └── zone = "harleydev.com"\n'
@@ -738,7 +965,7 @@ def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
 
 
 def _password_lines(text: str, key: str) -> list[str]:
-    block = text.split(f'"{key}"  (update)\n', 1)[1].split("(update)", 1)[0]
+    block = text.split(f"── {key}  (update)\n", 1)[1].split("(update)", 1)[0]
 
     return [line for line in block.splitlines() if "password = " in line]
 
@@ -766,7 +993,7 @@ def test_a_renamed_element_pairs_by_index_and_shows_only_the_name():
     # Red if elements unpaired by key are not paired by index: the renamed
     # user would be removed and added whole, passwords and all.
     text, _ = _fixture("password_changes")
-    block = text.split('"none"  (update)\n', 1)[1].split("(update)", 1)[0]
+    block = text.split("── none  (update)\n", 1)[1].split("(update)", 1)[0]
 
     assert 'name = "b.example" → "b.renamed"' in block
     assert "(added)" not in block

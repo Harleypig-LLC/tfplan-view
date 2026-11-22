@@ -1,7 +1,7 @@
 ordinary  +3 outputs=2
 ├── modules
-│   ├── "a.example"  (create)
-│   └── "b.example"  (create)
+│   ├── a.example  (create)
+│   └── b.example  (create)
 ├── terraform_data.copy  (create)
 └── outputs
     ├── hosts  (create)

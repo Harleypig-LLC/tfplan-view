@@ -74,6 +74,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--outputs",
+        action="store_true",
+        help="show output changes in the tree; without it they are only "
+        "counted (outputs=N); the table and --interactive always show them",
+    )
+
+    parser.add_argument(
         "--interactive",
         action="store_true",
         help="open the tree in an interactive interface (needs the `tui` "
@@ -206,7 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         text = render_table(configs, **options)
 
     else:
-        text = render_tree(configs, **options)
+        text = render_tree(configs, outputs=args.outputs, **options)
 
     if args.explain_masking:
         lines = masking_lines(configs, options["width"], options["encoding"])

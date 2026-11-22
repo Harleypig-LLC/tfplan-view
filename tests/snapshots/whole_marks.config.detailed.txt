@@ -1,11 +1,11 @@
 whole_marks  +3 outputs=1
 ├── hosts
-│   ├── "a.example"  (create)
+│   ├── a.example  (create)
 │   │   └── input
 │   │       ├── label = "a.example"
 │   │       ├── password = <masked new data>
 │   │       └── user = "admin"
-│   └── "b.example"  (create)
+│   └── b.example  (create)
 │       └── input
 │           ├── label = "b.example"
 │           ├── password = <masked new data>
