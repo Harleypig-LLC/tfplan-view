@@ -141,7 +141,7 @@ def _step_label(step: _Step) -> str:
     if kind == "outputs":
         return OUTPUTS
 
-    if kind == "key":
+    if kind == "key" and isinstance(value, str):
         return instance_key_text(value)
 
     return printable(str(value))

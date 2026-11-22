@@ -25,7 +25,7 @@ Without the extra, `--interactive` exits 2 and names the command to run:
 ## Keys
 
 | Key | Does |
-|-----|------|
+| --- | --- |
 | `g` | switch the grouping between config-first and action-first |
 | `o` | show or hide the output changes |
 | `e` | expand every branch |

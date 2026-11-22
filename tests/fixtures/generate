@@ -170,10 +170,12 @@ def generate_case(tool, case, workdir):
 def main():
     cases_all = sorted(p.name for p in CONFIGS.iterdir() if (p / "stage1").is_dir())
 
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     ap.add_argument("--tool", choices=["terraform", "tofu", "all"], default="all")
     ap.add_argument(
-        "--workdir", type=Path, help="scratch directory (default: a new temp dir)"
+        "--workdir",
+        type=Path,
+        help="scratch directory (default: a new one under $TMPDIR, else /tmp)",
     )
     ap.add_argument(
         "--keep", action="store_true", help="keep the scratch directory afterwards"
@@ -200,6 +202,7 @@ def main():
             tempfile.mkdtemp(prefix="tfplan-fixtures-", dir=args.workdir.resolve())
         )
 
+    # mkdtemp's default root is the caller's: $TMPDIR, falling back to /tmp.
     else:
         workdir = Path(tempfile.mkdtemp(prefix="tfplan-fixtures-"))
 

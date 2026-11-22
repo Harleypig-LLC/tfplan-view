@@ -1,0 +1,5 @@
+# Read by the markdownlint hook in .pre-commit-config.yaml and the CI step
+# in .github/workflows/ci.yml. Line length is .github/scripts/prose-wrap's:
+# it wraps prose at 78 columns and exempts what wrapping cannot shorten.
+config:
+  MD013: false
