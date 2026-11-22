@@ -516,7 +516,10 @@ What it cannot catch:
   plan does not record module variable values, so only the marks the
   module propagates, and the variable's default, protect it;
 - a secret that the provider and the plan never mark and no sensitive
-  variable carries.
+  variable carries;
+- a secret held in an unmarked attribute's previous value: an update or
+  replace shows what an attribute was as well as what it becomes, so an
+  unmarked previous value shows exactly as an unmarked new one does.
 
 The flip side is that an ordinary value under a mark still masks every
 value and key equal to it, and every value and key containing it when it
