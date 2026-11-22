@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Regenerate the plan-JSON fixtures from the configs beside this script.
+
+For each case under configs/<case>/ and each tool (Terraform, OpenTofu):
+
+1. copy configs/<case>/stage1 into a scratch working directory and apply it
+   into a local, throwaway state (credential-free providers only);
+2. swap in configs/<case>/stage2 (or keep stage1 when a case has no stage2)
+   and plan against that state with -out;
+3. convert the saved plan with `show -json`, normalise it, and write it to
+   plans/<case>.json (Terraform) or plans-tofu/<case>.json (OpenTofu).
+   A full run (no CASE given) also removes fixtures for cases that no longer
+   exist.
+
+Both tools run in docker images pinned by digest, as the invoking user, with
+only the scratch directory mounted. Nothing outside plans/ and plans-tofu/ is
+written into the repository; the scratch directory is removed afterwards
+unless --keep is given.
+
+Usage: generate [--tool terraform|tofu|all] [--workdir DIR] [--keep] [CASE...]
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIGS = HERE / "configs"
+
+# Pinned by index digest. Bump the tag and the digest together; read the
+# digest with `docker buildx imagetools inspect <image>:<tag>` (top Digest).
+TOOLS = {
+    "terraform": {
+        "image": "hashicorp/terraform:1.16.5@sha256:"
+        "c7926feace05d0f7e73542842bf3945924e955a1f782cf000ccbb8d18fa42d77",
+        "out": HERE / "plans",
+    },
+    "tofu": {
+        "image": "ghcr.io/opentofu/opentofu:1.13.9@sha256:"
+        "f5aef7f2632b490e3c289a239d7974497d0583f3df6bfa35e8eb31a367ee5ec0",
+        "out": HERE / "plans-tofu",
+    },
+}
+
+# What `show -json` emits that changes between runs of the same config.
+FIXED_TIMESTAMP = "2000-01-01T00:00:00Z"
+UUID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+)
+
+
+# ----------------------------------------------------------------------------
+def run_tool(tool, workdir, case_dir, *args, capture=False):
+    """Run one tool subcommand in docker, in /work/<case_dir>."""
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "-e",
+        "HOME=/tmp",
+        "-e",
+        "TF_IN_AUTOMATION=1",
+        "-e",
+        "CHECKPOINT_DISABLE=1",
+        "-e",
+        f"TF_PLUGIN_CACHE_DIR=/work/.plugin-cache/{tool}",
+        "-v",
+        f"{workdir}:/work",
+        "-w",
+        f"/work/{case_dir}",
+        TOOLS[tool]["image"],
+        *args,
+    ]
+
+    result = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        raise SystemExit(f"generate: {tool} {' '.join(args)} failed in {case_dir}")
+
+    return result.stdout
+
+
+# ----------------------------------------------------------------------------
+def stage_into(src, dest):
+    """Replace the .tf/.tfvars in dest with src's, keeping the state."""
+    for pattern in ("*.tf", "*.tfvars"):
+        for old in dest.glob(pattern):
+            old.unlink()
+
+    for f in src.iterdir():
+        shutil.copy2(f, dest / f.name)
+
+    shutil.copy2(CONFIGS / "versions.tf", dest / "versions.tf")
+
+
+# ----------------------------------------------------------------------------
+def normalise(plan):
+    """Make the plan diff-stable across regenerations.
+
+    - The top-level `timestamp` is fixed.
+    - Every UUID (terraform_data and null_resource ids are random UUIDs minted
+      at apply) is replaced by a sequential placeholder, numbered in order of
+      first appearance in the key-sorted document, so the same UUID maps to
+      the same placeholder everywhere it appears.
+    """
+    if "timestamp" in plan:
+        plan["timestamp"] = FIXED_TIMESTAMP
+
+    text = json.dumps(plan, indent=2, sort_keys=True, ensure_ascii=False)
+    seen = {}
+
+    def placeholder(match):
+        uuid = match.group(0)
+
+        if uuid not in seen:
+            seen[uuid] = f"00000000-0000-4000-8000-{len(seen) + 1:012d}"
+
+        return seen[uuid]
+
+    return UUID_RE.sub(placeholder, text) + "\n"
+
+
+# ----------------------------------------------------------------------------
+def generate_case(tool, case, workdir):
+    src = CONFIGS / case
+    stage1 = src / "stage1"
+    stage2 = src / "stage2" if (src / "stage2").is_dir() else stage1
+
+    case_dir = Path(tool) / case
+    root = workdir / case_dir / "root"
+    root.mkdir(parents=True)
+
+    # Shared module sources sit beside the stages, referenced as ../modules.
+    if (src / "modules").is_dir():
+        shutil.copytree(src / "modules", workdir / case_dir / "modules")
+
+    rel = str(case_dir / "root")
+
+    stage_into(stage1, root)
+    run_tool(tool, workdir, rel, "init", "-input=false", "-no-color")
+    run_tool(tool, workdir, rel, "apply", "-input=false", "-no-color", "-auto-approve")
+
+    stage_into(stage2, root)
+    run_tool(tool, workdir, rel, "init", "-input=false", "-no-color")
+    run_tool(tool, workdir, rel, "plan", "-input=false", "-no-color", "-out=plan.bin")
+    raw = run_tool(tool, workdir, rel, "show", "-json", "plan.bin", capture=True)
+
+    out_dir = TOOLS[tool]["out"]
+    out_dir.mkdir(exist_ok=True)
+    (out_dir / f"{case}.json").write_text(normalise(json.loads(raw)))
+    print(f"{tool}: {case}")
+
+
+# ----------------------------------------------------------------------------
+def main():
+    cases_all = sorted(p.name for p in CONFIGS.iterdir() if (p / "stage1").is_dir())
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--tool", choices=["terraform", "tofu", "all"], default="all")
+    ap.add_argument(
+        "--workdir", type=Path, help="scratch directory (default: a new temp dir)"
+    )
+    ap.add_argument(
+        "--keep", action="store_true", help="keep the scratch directory afterwards"
+    )
+    ap.add_argument(
+        "cases",
+        nargs="*",
+        metavar="CASE",
+        help=f"cases to build (default: all of {', '.join(cases_all)})",
+    )
+    args = ap.parse_args()
+
+    unknown = sorted(set(args.cases) - set(cases_all))
+
+    if unknown:
+        ap.error(f"unknown case(s): {', '.join(unknown)}")
+
+    cases = args.cases or cases_all
+    tools = list(TOOLS) if args.tool == "all" else [args.tool]
+
+    if args.workdir:
+        args.workdir.mkdir(parents=True, exist_ok=True)
+        workdir = Path(
+            tempfile.mkdtemp(prefix="tfplan-fixtures-", dir=args.workdir.resolve())
+        )
+
+    else:
+        workdir = Path(tempfile.mkdtemp(prefix="tfplan-fixtures-"))
+
+    try:
+        for tool in tools:
+            # A full run also drops fixtures whose case no longer exists, so
+            # a renamed or removed case cannot leave a stale plan behind.
+            if not args.cases:
+                for stale in TOOLS[tool]["out"].glob("*.json"):
+                    if stale.stem not in cases_all:
+                        stale.unlink()
+
+            for case in cases:
+                generate_case(tool, case, workdir)
+
+    finally:
+        if args.keep:
+            print(f"scratch kept: {workdir}")
+
+        else:
+            shutil.rmtree(workdir)
+
+
+if __name__ == "__main__":
+    main()

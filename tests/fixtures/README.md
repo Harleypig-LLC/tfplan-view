@@ -1,0 +1,160 @@
+# Test fixtures
+
+Real plan JSON, produced by real Terraform and OpenTofu from the small
+configs under [`configs/`](configs/). Nothing here is hand-written JSON:
+every file under `plans/` and `plans-tofu/` is the output of
+`show -json` on a saved plan, normalised as described below.
+
+- `configs/<case>/stage1/` — the config applied first, into a throwaway
+  local state.
+- `configs/<case>/stage2/` — the changed config planned against that state.
+  Where a case has none, stage1 is planned again.
+- `configs/<case>/modules/` — module sources a case calls as
+  `../modules/<name>`.
+- `configs/versions.tf` — provider pins, copied into every stage's root.
+- `plans/<case>.json` — Terraform `show -json` of the stage2 plan.
+- `plans-tofu/<case>.json` — OpenTofu `show -json` of the same plan.
+- `generate` — rebuilds both plan directories.
+
+## The plans contain sensitive canaries on purpose
+
+`sensitive` carries the strings `SENSITIVE-CANARY-1` to
+`SENSITIVE-CANARY-8`. They are sentinels, not secrets, and they are in the
+plans in plain text because that is what real plan JSON does with a
+sensitive value. A test asserts that none of them appears in any output.
+Grep for `SENSITIVE-CANARY` rather than for one number, so a canary added
+later is covered.
+
+## Cases
+
+**`every_action`** — every action a plan can carry, one resource each:
+
+- `terraform_data.created` — `create`.
+- `terraform_data.updated` — `update`: `input` changes.
+- `terraform_data.destroyed` — `delete`: removed from config.
+- `terraform_data.replaced` — `delete, create` (`-/+`):
+  `triggers_replace` changes.
+- `terraform_data.replaced_cbd` — `create, delete` (`+/-`):
+  create-before-destroy.
+- `local_file.replaced_file` — `delete, create`: a replace from a second
+  provider.
+- `terraform_data.unchanged` — `no-op`.
+- `terraform_data.renamed_new` — `no-op` from a `moved` block, carrying
+  `previous_address`.
+- `data.local_file.read` — `read`, deferred to apply because it depends on
+  a pending create.
+
+**`sensitive`** — a sensitive variable flowing into attributes at three
+depths, in `before` and `after`:
+
+- `terraform_data.top` — the whole attribute; canary 1 before, 4 after.
+- `terraform_data.in_map` — one key of a map; canary 2 before, 5 after.
+- `terraform_data.in_list` — one field of one object in a list; canary 3
+  before, 6 after.
+- `terraform_data.destroyed` — the whole attribute; canary 7, before only.
+- `terraform_data.created` — a list element in a map in a map; canary 8,
+  after only.
+
+A sensitive output, `secret_out`, carries canary 1 before and canary 4
+after. Beside the `before`/`after` values the canaries also appear in
+`variables` (every variable's value, plain text), `prior_state`,
+`planned_values` and `output_changes`.
+
+**A canary also appears where no `*_sensitive` field marks it.**
+`terraform_data` copies `input` into `output`, and the prior state does not
+carry the sensitivity across: `before.output` holds canaries 1, 2, 3 and 7
+while `before_sensitive.output` is `{}`, `[{}, {}]` or absent. Both tools
+do this. A masker that hides only the paths `before_sensitive` marks leaves
+those values exposed; the fixture is kept as it is because real providers
+do the same with computed attributes derived from a sensitive input.
+
+**`empty_unknown`** — `""`, `[]` and `{}`, and values unknown until apply.
+`random_id.pending` is created by this plan, so everything read from it is
+unknown:
+
+- `terraform_data.created` (create): empty string, list and map; a known
+  value; an unknown value, top level and nested in a map.
+- `terraform_data.becomes_unknown` (update): a known value becomes unknown.
+- `terraform_data.empties_updated` (update): empties kept, one known value
+  changes.
+- `local_file.empty_content` (create): `content = ""`.
+- outputs `unknown_out` (unknown) and `empty_out` (`[]`).
+
+An unknown value is **absent** from `after` and marked `true` at the same
+path in `after_unknown`; it is never a `null` in `after`.
+
+**`modules`** — nested module addresses with `for_each` and `count` keys:
+
+- `module.hosts["a.example"]` exists in state; its `instance`'s tags change
+  (update), its `boot_disk` and `firewall` are no-op.
+- `module.hosts["b.example"]` is new (create): `instance`, `boot_disk`,
+  `firewall`.
+- Each host calls `module.disks`, so the deepest addresses are
+  `module.hosts["b.example"].module.disks.terraform_data.disk[0]` and `[1]`.
+- Root `terraform_data.worker` goes from `count = 3` to `2`: `[0]` and `[1]`
+  no-op, `[2]` delete.
+
+**`no_changes`** — one `terraform_data` planned against its own state.
+`resource_changes` holds a single `no-op` entry; there is nothing to show.
+
+Not covered here: a config that **fails to plan** (#4's summary line).
+There is no plan JSON for one, so that case belongs to the caller's
+wrapper, not to a fixture.
+
+## Regenerating
+
+```sh
+tests/fixtures/generate                  # every case, both tools
+tests/fixtures/generate --tool tofu      # one tool
+tests/fixtures/generate modules          # one case
+tests/fixtures/generate --workdir DIR --keep   # keep the scratch tree
+```
+
+It needs docker and network access to download the providers, and nothing
+else: no credentials, no cloud provider. Each tool runs in a docker image
+pinned by tag and digest in `generate`, as the invoking user, with only the
+scratch directory mounted. Each stage1 is applied into a local state in
+that scratch directory, never in the repository; the scratch directory is
+removed at the end unless `--keep` is given. A full run also deletes
+fixtures for cases that no longer exist.
+
+To add a case, add `configs/<case>/stage1/` (and `stage2/` if the plan
+should change something) and run `generate`.
+
+Regeneration is diff-stable: two consecutive runs produce no diff. To bump
+a tool, change its tag and digest in `generate` together; read the digest
+with `docker buildx imagetools inspect <image>:<tag>`.
+
+## What is normalised
+
+`generate` rewrites each plan as indented JSON with sorted keys, then:
+
+- **`timestamp`** (top level) is set to `2000-01-01T00:00:00Z`.
+- **UUIDs** are replaced by `00000000-0000-4000-8000-<n>`, numbered in
+  order of first appearance in the sorted document. `terraform_data` mints
+  a random UUID `id` at apply; the same UUID maps to the same placeholder
+  everywhere it appears, so `before.id` still equals `after.id` on a
+  no-op.
+
+Nothing else varies between runs. Paths are relative (`./replaced.txt`,
+`../modules/host`), so no absolute path reaches a plan. Providers are
+pinned exactly in `configs/versions.tf`. `null_resource` is not used: its
+`id` is a random number, which a UUID rule cannot catch.
+
+## Terraform 1.16.5 and OpenTofu 1.13.9 differ in these fields
+
+Compared field by field across every case; the actions, addresses,
+`before`/`after` values, `*_sensitive` and `after_unknown` are identical.
+
+- `terraform_version` and `prior_state.terraform_version` — `1.16.5`
+  against `1.13.9`: OpenTofu reports its own version under the same key.
+- `applyable` and `complete` (top level) — Terraform only.
+- `provider_name` and `configuration.provider_config.*.full_name` —
+  `registry.terraform.io/hashicorp/…` against
+  `registry.opentofu.org/hashicorp/…`.
+- `terraform_data`'s `store` attribute — Terraform only, `null` here.
+- `type` and `required` on each variable under `configuration` — OpenTofu
+  only.
+
+`format_version` is `1.2` in both. A renderer that keys on the provider's
+short name, or strips the registry host, sees no difference.
