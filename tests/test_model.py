@@ -1,5 +1,4 @@
 import copy
-import dataclasses
 import json
 from pathlib import Path
 
@@ -35,8 +34,12 @@ def by_address(config: ConfigPlan) -> dict:
 
 
 def serialised(config: ConfigPlan) -> str:
-    """Every form a renderer could reach: repr and a full JSON dump."""
-    return repr(config) + json.dumps(dataclasses.asdict(config), default=str)
+    """Every form a renderer could reach: repr and both Pydantic dumps."""
+    return (
+        repr(config)
+        + json.dumps(config.model_dump(), default=str)
+        + config.model_dump_json()
+    )
 
 
 def test_every_case_has_both_tools():
@@ -232,16 +235,17 @@ def _without_tool_only(value):
 
 def _comparable(config: ConfigPlan) -> ConfigPlan:
     changes = tuple(
-        dataclasses.replace(
-            c,
-            before=_without_tool_only(c.before),
-            after=_without_tool_only(c.after),
-            after_unknown=_without_tool_only(c.after_unknown),
+        c.model_copy(
+            update={
+                "before": _without_tool_only(c.before),
+                "after": _without_tool_only(c.after),
+                "after_unknown": _without_tool_only(c.after_unknown),
+            }
         )
         for c in config.changes
     )
 
-    return dataclasses.replace(config, changes=changes)
+    return config.model_copy(update={"changes": changes})
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -484,10 +488,10 @@ def test_the_model_holds_no_reference_into_the_plan():
         ({"format_version": "2.0", "resource_changes": []}, "format_version"),
         ({"format_version": 1, "resource_changes": []}, "format_version"),
         ({"format_version": "1.0", "values": {"x": "SECRET-X"}}, "not a plan"),
-        ({"format_version": "1.2", "resource_changes": {}}, "malformed"),
+        ({"format_version": "1.2", "resource_changes": {}}, "invalid plan JSON"),
         (
             {"format_version": "1.2", "resource_changes": [{"x": "SECRET-X"}]},
-            "malformed",
+            "invalid plan JSON at resource_changes.0",
         ),
     ],
     ids=["major-2", "not-a-string", "state", "not-a-list", "entry-missing-change"],
@@ -508,3 +512,126 @@ def test_an_unsupported_action_is_an_input_error_naming_no_content():
         build_config(Plan("servers", data))
 
     assert "SECRET-X" not in str(info.value)
+
+
+def _canary_plans():
+    """Malformed plans with a canary where Pydantic would echo the input."""
+    good = _synthetic({"pw": "x"}, {"pw": True})
+
+    wrong_type = copy.deepcopy(good)
+    wrong_type["resource_changes"][0]["name"] = f"{CANARY}-X"
+    wrong_type["resource_changes"][0]["index"] = [f"{CANARY}-X"]
+
+    bad_actions = copy.deepcopy(good)
+    bad_actions["resource_changes"][0]["change"]["actions"] = f"{CANARY}-X"
+
+    bad_flag = copy.deepcopy(good)
+    bad_flag["configuration"]["root_module"]["variables"] = {
+        f"{CANARY}-KEY": {"sensitive": f"{CANARY}-X"}
+    }
+
+    bad_variable = copy.deepcopy(good)
+    bad_variable["variables"] = {f"{CANARY}-KEY": f"{CANARY}-X"}
+
+    bad_version = copy.deepcopy(good)
+    bad_version["format_version"] = f"{CANARY}-X"
+
+    return {
+        "wrong-type": wrong_type,
+        "actions-not-a-list": bad_actions,
+        "sensitive-not-a-bool": bad_flag,
+        "variable-not-an-object": bad_variable,
+        "format-version": bad_version,
+    }
+
+
+@pytest.mark.parametrize("case", list(_canary_plans()))
+def test_a_validation_error_never_echoes_the_plan(case):
+    data = _canary_plans()[case]
+
+    # Positive control: Pydantic's default error detail carries the canary.
+    with pytest.raises(model.ValidationError) as raw_error:
+        model._RawPlan.model_validate(data)
+
+    assert CANARY in repr(raw_error.value.errors())
+
+    with pytest.raises(InputError, match="invalid plan JSON") as info:
+        build_config(Plan("servers", data))
+
+    assert CANARY not in str(info.value)
+    assert info.value.__cause__ is None
+    assert info.value.__suppress_context__
+
+
+def test_a_mistyped_sensitive_flag_is_refused_not_coerced():
+    data = _synthetic({"x": "v"}, {})
+    data["configuration"]["root_module"]["variables"] = {"v": {"sensitive": "false"}}
+
+    with pytest.raises(InputError, match="sensitive"):
+        build_config(Plan("servers", data))
+
+
+# --- forget, import, errored -----------------------------------------------
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_forget_and_import_are_detected(tool):
+    changes = by_address(built("forget_import", tool))
+
+    forgotten = changes["terraform_data.forgotten"]
+    assert forgotten.action == Action.FORGET
+    assert not forgotten.importing
+
+    imported = changes["random_id.imported"]
+    assert imported.action == Action.IMPORT
+    assert imported.importing
+    assert imported.changed == ()
+
+    replaced = changes["random_id.imported_replaced"]
+    assert replaced.action == Action.REPLACE
+    assert replaced.importing
+    assert "keepers" in replaced.changed
+
+
+def test_an_import_that_updates_keeps_update_and_the_flag():
+    data = _synthetic({"x": "v"}, {})
+    change = data["resource_changes"][0]["change"]
+    change.update(actions=["update"], before={"x": "u"}, importing={"id": "i"})
+
+    [modelled] = build_config(Plan("x", data)).changes
+
+    assert modelled.action == Action.UPDATE
+    assert modelled.importing
+    assert modelled.changed == ("x",)
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_an_errored_plan_is_failed_not_clean(tool):
+    data = raw("every_action", tool)
+    data["errored"] = True
+
+    config = built("every_action", tool, data)
+
+    assert config.failed
+    assert not config.clean
+    assert config.changes == ()
+
+
+# --- the public models -----------------------------------------------------
+
+
+def test_models_are_frozen_and_forbid_extra_fields():
+    config = built("every_action")
+    change = config.changes[0]
+
+    with pytest.raises(model.ValidationError):
+        change.action = Action.DELETE
+
+    with pytest.raises(model.ValidationError, match="extra"):
+        ConfigPlan.model_validate({"name": "x", "failed": False, "bogus": 1})
+
+
+def test_a_dumped_model_validates_back_to_itself():
+    config = built("sensitive")
+
+    assert ConfigPlan.model_validate_json(config.model_dump_json()) == config

@@ -28,7 +28,7 @@ pipx install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-v
 uv tool install 'tfplan-view[tui] @ git+ssh://git@github.com/Harleypig-LLC/tfplan-view.git'
 ```
 
-The core has no runtime dependencies and needs Python 3.11 or later.
+The core needs Python 3.11 or later and one runtime dependency, Pydantic 2.
 
 ## Usage
 
@@ -76,6 +76,29 @@ for cfg in account domains servers; do
 done
 tfplan-view "$tmp"
 ```
+
+## What it shows
+
+Each config is shown as one of three states: **failed** (given as `NAME=!`
+or `DIR/<name>.failed`, or a plan whose `errored` is true), **clean** (it
+planned and nothing changes), or its changes. A failure never reads as
+clean.
+
+| Action | From the plan's `actions` |
+|--------|---------------------------|
+| `create` | `["create"]` |
+| `update` | `["update"]` |
+| `delete` | `["delete"]` |
+| `replace` | `["delete", "create"]` (`-/+`) or `["create", "delete"]` (`+/-`); which order is kept |
+| `move` | `["no-op"]` with a `previous_address` from a `moved` block |
+| `forget` | `["forget"]`: removed from state by a `removed` block, not destroyed |
+| `import` | `["no-op"]` that is importing; an import that also updates or replaces keeps that action and is flagged as importing |
+
+Any other `no-op`, and every `read`, is not shown. An action list outside
+this table is refused with exit 1. Changed output values are shown too.
+
+Only `format_version` 1.x is read, and the input must be a plan (it has
+`resource_changes` or `planned_values`), not state.
 
 ## Plans contain secrets
 

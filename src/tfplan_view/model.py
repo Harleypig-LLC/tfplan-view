@@ -1,8 +1,9 @@
 """Build the change model every renderer shares, masking secrets as it goes.
 
-This is the only module that reads a raw plan dict, and none escapes it: the
-model is built from fresh values that have already been masked, so a renderer
-cannot show a sensitive value however it walks what it is given.
+This is the only module that reads a raw plan, and nothing raw escapes it.
+The plan side is validated into private ``_Raw*`` models; the public models
+are built only from values that have already been masked, so a renderer, a
+``model_dump()`` or a ``model_dump_json()`` cannot reach a sensitive value.
 
 Masking runs two rules, and each one alone leaks on real plans:
 
@@ -10,12 +11,12 @@ Masking runs two rules, and each one alone leaks on real plans:
   at any depth, is replaced by :data:`MASK`. So is every value of an output
   whose change or declaration is sensitive.
 * **By value.** Every value found at a marked path, and every value and
-  default of a root variable declared sensitive, is collected. Any leaf,
-  map key or kept string that equals a collected value, or contains a
-  collected string of at least :data:`MIN_SUBSTRING` characters, is masked
-  too. Plans copy sensitive values into attributes nothing marks (a
-  provider's computed ``output`` derived from a sensitive ``input`` is the
-  common case), and only this rule catches those copies.
+  default of a variable declared sensitive, is collected. Any leaf, map key
+  or kept string that equals a collected value, or contains a collected
+  string of at least :data:`MIN_SUBSTRING` characters, is masked too. Plans
+  copy sensitive values into attributes nothing marks (a provider's computed
+  ``output`` derived from a sensitive ``input`` is the common case), and only
+  this rule catches those copies.
 """
 
 from __future__ import annotations
@@ -23,9 +24,17 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from tfplan_view.sources import InputError, Plan, Source, load_plan
 
@@ -46,14 +55,163 @@ class Action(StrEnum):
     DELETE = "delete"
     REPLACE = "replace"
     MOVE = "move"
+    FORGET = "forget"
+    IMPORT = "import"
 
 
 # Module path step: (module call name, its for_each/count key or None).
 ModuleStep = tuple[str, str | int | None]
 
 
-@dataclass(frozen=True)
-class Address:
+# --- the plan side: validated, never exported ------------------------------
+
+
+class _PlanSide(BaseModel):
+    # Both tools add fields between versions, so unknown ones are ignored.
+    # Strict, so a mistyped flag such as "sensitive": "false" is refused
+    # rather than coerced.
+    model_config = ConfigDict(
+        extra="ignore", frozen=True, strict=True, hide_input_in_errors=True
+    )
+
+
+class _RawChange(_PlanSide):
+    actions: list[str]
+    before: JsonValue = None
+    after: JsonValue = None
+    before_sensitive: JsonValue = None
+    after_sensitive: JsonValue = None
+    after_unknown: JsonValue = None
+    importing: dict[str, JsonValue] | None = None
+
+
+class _RawResourceChange(_PlanSide):
+    address: str
+    module_address: str | None = None
+    mode: str
+    type: str
+    name: str
+    index: str | int | None = None
+    previous_address: str | None = None
+    change: _RawChange
+
+
+class _RawOutputChange(_PlanSide):
+    actions: list[str]
+    before: JsonValue = None
+    after: JsonValue = None
+    before_sensitive: JsonValue = None
+    after_sensitive: JsonValue = None
+    after_unknown: JsonValue = None
+
+
+class _RawVariableDecl(_PlanSide):
+    sensitive: bool = False
+    default: JsonValue = None
+
+
+class _RawOutputDecl(_PlanSide):
+    sensitive: bool = False
+
+
+class _RawModuleCall(_PlanSide):
+    module: _RawModule | None = None
+
+
+class _RawModule(_PlanSide):
+    variables: dict[str, _RawVariableDecl] = {}
+    outputs: dict[str, _RawOutputDecl] = {}
+    module_calls: dict[str, _RawModuleCall] = {}
+
+
+class _RawConfiguration(_PlanSide):
+    root_module: _RawModule | None = None
+
+
+class _RawVariableValue(_PlanSide):
+    value: JsonValue = None
+
+
+class _RawPlan(_PlanSide):
+    format_version: str
+    errored: bool = False
+    resource_changes: list[_RawResourceChange] | None = None
+    output_changes: dict[str, _RawOutputChange] | None = None
+    configuration: _RawConfiguration | None = None
+    variables: dict[str, _RawVariableValue] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _is_a_plan(cls, data: Any) -> Any:
+        # State JSON carries format_version too; only a plan has these.
+        if isinstance(data, dict) and not (
+            "resource_changes" in data or "planned_values" in data
+        ):
+            raise ValueError("not a plan (no resource_changes or planned_values)")
+
+        return data
+
+    @field_validator("format_version")
+    @classmethod
+    def _major_is_supported(cls, value: str) -> str:
+        if value.split(".", 1)[0] != str(SUPPORTED_FORMAT_MAJOR):
+            raise ValueError(
+                f"unsupported plan format_version (need {SUPPORTED_FORMAT_MAJOR}.x)"
+            )
+
+        return value
+
+
+_RawModuleCall.model_rebuild()
+
+# Only these may appear in an error's location; any other string there is a
+# key from the plan itself (a variable or output name, say) and is elided.
+_FIELD_NAMES = frozenset(
+    name
+    for model in (
+        _RawPlan,
+        _RawResourceChange,
+        _RawChange,
+        _RawOutputChange,
+        _RawConfiguration,
+        _RawModule,
+        _RawModuleCall,
+        _RawVariableDecl,
+        _RawOutputDecl,
+        _RawVariableValue,
+    )
+    for name in model.model_fields
+)
+
+
+def _describe(error: ValidationError) -> str:
+    """One line for a validation error, naming no value from the plan."""
+    # Without the input, url and context, an entry holds only its location,
+    # error type and the message, which Pydantic writes without the input.
+    errors = error.errors(include_input=False, include_url=False, include_context=False)
+    first = errors[0]
+
+    loc = ".".join(
+        str(part) if isinstance(part, int) or part in _FIELD_NAMES else "…"
+        for part in first["loc"]
+    )
+    where = f" at {loc}" if loc else ""
+    more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+
+    message = first["msg"].removeprefix("Value error, ")
+
+    return f"invalid plan JSON{where}: {message}{more}"
+
+
+# --- the public model ------------------------------------------------------
+
+
+class _Ours(BaseModel):
+    # Built only by this module, so an unknown field is a bug, not drift.
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class Address(_Ours):
     """A resource address, split into its parts; ``full`` is the string."""
 
     module: tuple[ModuleStep, ...]
@@ -64,25 +222,27 @@ class Address:
     full: str
 
 
-@dataclass(frozen=True)
-class Change:
+class Change(_Ours):
     """One resource change in one config, with every secret already masked.
 
     ``changed`` names the top-level attributes that differ, for update and
     replace only. ``after_unknown`` mirrors ``after``'s shape with ``True``
     wherever the value is not known until apply (absent from ``after``).
     ``create_before_destroy`` is set for a replace planned ``+/-``.
-    ``previous_address`` is set when a ``moved`` block renamed it.
+    ``importing`` is set for an import, whether alone (action ``import``) or
+    combined with an update or replace. ``previous_address`` is set when a
+    ``moved`` block renamed it.
     """
 
     config: str
     action: Action
     address: Address
     changed: tuple[str, ...]
-    before: Any
-    after: Any
-    after_unknown: Any
+    before: JsonValue
+    after: JsonValue
+    after_unknown: JsonValue
     create_before_destroy: bool = False
+    importing: bool = False
     previous_address: str | None = None
 
     @property
@@ -90,22 +250,25 @@ class Change:
         return self.address.type
 
 
-@dataclass(frozen=True)
-class OutputChange:
+class OutputChange(_Ours):
     """One root output change, its values masked like a resource's."""
 
     config: str
     name: str
     action: Action
-    before: Any
-    after: Any
-    after_unknown: Any
+    before: JsonValue
+    after: JsonValue
+    after_unknown: JsonValue
     sensitive: bool
 
 
-@dataclass(frozen=True)
-class ConfigPlan:
-    """One config's changes. ``failed`` means it did not plan at all."""
+class ConfigPlan(_Ours):
+    """One config's changes.
+
+    ``failed`` means it did not plan: no plan was given, or the plan says it
+    errored. A failed config carries no changes, since an errored plan's are
+    incomplete.
+    """
 
     name: str
     failed: bool
@@ -130,65 +293,41 @@ def build_config(plan: Plan) -> ConfigPlan:
     plan: the file holds secrets.
     """
     if plan.data is None:
-        return ConfigPlan(plan.name, failed=True)
-
-    data = plan.data
-    _validate(plan.name, data)
+        return ConfigPlan(name=plan.name, failed=True)
 
     try:
-        return _build(plan.name, data)
+        raw = _RawPlan.model_validate(plan.data)
+    except ValidationError as exc:
+        raise InputError(f"{plan.name}: {_describe(exc)}") from None
 
-    # The plan was checked to be one; anything still malformed inside it is
-    # reported without echoing what was found.
-    except (KeyError, TypeError, AttributeError, ValueError) as exc:
-        raise InputError(f"{plan.name}: malformed plan JSON") from exc
+    if raw.errored:
+        return ConfigPlan(name=plan.name, failed=True)
 
-
-def _validate(name: str, data: dict[str, Any]) -> None:
-    version = data.get("format_version")
-    major = version.split(".", 1)[0] if isinstance(version, str) else None
-
-    if major != str(SUPPORTED_FORMAT_MAJOR):
-        raise InputError(
-            f"{name}: unsupported plan format_version (need {SUPPORTED_FORMAT_MAJOR}.x)"
-        )
-
-    # State JSON carries format_version too; only a plan has these.
-    if "resource_changes" not in data and "planned_values" not in data:
-        raise InputError(f"{name}: not a plan (no resource_changes or planned_values)")
-
-    for key in ("resource_changes", "output_changes", "configuration"):
-        expected = list if key == "resource_changes" else dict
-
-        if key in data and not isinstance(data[key], expected | None):
-            raise InputError(f"{name}: malformed plan JSON ({key})")
+    return _build(plan.name, raw)
 
 
-def _build(name: str, data: dict[str, Any]) -> ConfigPlan:
-    resource_changes = data.get("resource_changes") or []
-    output_changes = data.get("output_changes") or {}
-    root = (data.get("configuration") or {}).get("root_module") or {}
+def _build(name: str, raw: _RawPlan) -> ConfigPlan:
+    resource_changes = raw.resource_changes or []
+    output_changes = raw.output_changes or {}
+    root = (raw.configuration and raw.configuration.root_module) or _RawModule()
 
     secrets = _Secrets()
 
     # Every entry contributes, no-op and read included: a secret held by a
     # resource that is not changing can still be copied into one that is.
     for entry in resource_changes:
-        change = entry["change"]
-        secrets.add_marked(change.get("before"), change.get("before_sensitive"))
-        secrets.add_marked(change.get("after"), change.get("after_sensitive"))
+        change = entry.change
+        secrets.add_marked(change.before, change.before_sensitive)
+        secrets.add_marked(change.after, change.after_sensitive)
 
-    declared_outputs = root.get("outputs") or {}
-    sensitive_outputs = {
-        key for key, decl in declared_outputs.items() if decl.get("sensitive")
-    }
+    sensitive_outputs = {key for key, decl in root.outputs.items() if decl.sensitive}
 
     for key, change in output_changes.items():
         before_marks, after_marks = _output_marks(key, change, sensitive_outputs)
-        secrets.add_marked(change.get("before"), before_marks)
-        secrets.add_marked(change.get("after"), after_marks)
+        secrets.add_marked(change.before, before_marks)
+        secrets.add_marked(change.after, after_marks)
 
-    _add_sensitive_variables(secrets, root, data.get("variables") or {})
+    _add_sensitive_variables(secrets, root, raw.variables or {})
 
     changes = tuple(
         change
@@ -203,7 +342,7 @@ def _build(name: str, data: dict[str, Any]) -> ConfigPlan:
         is not None
     )
 
-    return ConfigPlan(name, failed=False, changes=changes, outputs=outputs)
+    return ConfigPlan(name=name, failed=False, changes=changes, outputs=outputs)
 
 
 # --- actions ---------------------------------------------------------------
@@ -214,39 +353,46 @@ _RESOURCE_ACTIONS: dict[tuple[str, ...], tuple[Action | None, bool]] = {
     ("delete",): (Action.DELETE, False),
     ("delete", "create"): (Action.REPLACE, False),
     ("create", "delete"): (Action.REPLACE, True),
+    ("forget",): (Action.FORGET, False),
     ("no-op",): (None, False),
     ("read",): (None, False),
 }
 
 
 def _resource_change(
-    config: str, index: int, entry: dict[str, Any], secrets: _Secrets
+    config: str, index: int, entry: _RawResourceChange, secrets: _Secrets
 ) -> Change | None:
-    change = entry["change"]
-    actions = tuple(change["actions"])
+    change = entry.change
+    actions = tuple(change.actions)
 
     if actions not in _RESOURCE_ACTIONS:
         raise InputError(f"{config}: resource_changes[{index}]: unsupported actions")
 
     action, create_first = _RESOURCE_ACTIONS[actions]
-    previous = entry.get("previous_address")
+    previous = entry.previous_address
+    importing = change.importing is not None
 
+    # A no-op is shown only when it does something else: an import, or a
+    # rename by a moved block. An import that also moves is shown as import.
     if action is None:
-        if actions != ("no-op",) or not previous:
+        if actions != ("no-op",):
             return None
 
-        action = Action.MOVE
+        if importing:
+            action = Action.IMPORT
 
-    raw_before = change.get("before")
-    raw_after = change.get("after")
-    raw_unknown = change.get("after_unknown")
+        elif previous:
+            action = Action.MOVE
+
+        else:
+            return None
 
     changed: tuple[str, ...] = ()
 
     if action in (Action.UPDATE, Action.REPLACE):
         changed = tuple(
             secrets.scrub_text(key)
-            for key in _changed_keys(raw_before, raw_after, raw_unknown)
+            for key in _changed_keys(change.before, change.after, change.after_unknown)
         )
 
     return Change(
@@ -254,10 +400,11 @@ def _resource_change(
         action=action,
         address=_address(entry, secrets),
         changed=changed,
-        before=secrets.mask(raw_before, change.get("before_sensitive")),
-        after=secrets.mask(raw_after, change.get("after_sensitive")),
-        after_unknown=secrets.scrub_keys(raw_unknown),
+        before=secrets.mask(change.before, change.before_sensitive),
+        after=secrets.mask(change.after, change.after_sensitive),
+        after_unknown=secrets.scrub_keys(change.after_unknown),
         create_before_destroy=create_first,
+        importing=importing,
         previous_address=secrets.scrub_text(previous) if previous else None,
     )
 
@@ -283,23 +430,23 @@ _OUTPUT_ACTIONS = {
 
 
 def _output_marks(
-    key: str, change: dict[str, Any], sensitive_outputs: set[str]
+    key: str, change: _RawOutputChange, sensitive_outputs: set[str]
 ) -> tuple[Any, Any]:
     # A declared-sensitive output is masked whole, whatever the change marks.
     if key in sensitive_outputs:
         return True, True
 
-    return change.get("before_sensitive"), change.get("after_sensitive")
+    return change.before_sensitive, change.after_sensitive
 
 
 def _output_change(
     config: str,
     key: str,
-    change: dict[str, Any],
+    change: _RawOutputChange,
     sensitive_outputs: set[str],
     secrets: _Secrets,
 ) -> OutputChange | None:
-    actions = tuple(change["actions"])
+    actions = tuple(change.actions)
 
     if actions not in _OUTPUT_ACTIONS:
         raise InputError(f"{config}: output_changes: unsupported actions")
@@ -315,9 +462,9 @@ def _output_change(
         config=config,
         name=secrets.scrub_text(key),
         action=action,
-        before=secrets.mask(change.get("before"), before_marks),
-        after=secrets.mask(change.get("after"), after_marks),
-        after_unknown=secrets.scrub_keys(change.get("after_unknown")),
+        before=secrets.mask(change.before, before_marks),
+        after=secrets.mask(change.after, after_marks),
+        after_unknown=secrets.scrub_keys(change.after_unknown),
         sensitive=_any_true(before_marks) or _any_true(after_marks),
     )
 
@@ -371,24 +518,23 @@ def parse_module_path(text: str | None) -> tuple[ModuleStep, ...]:
         pos += 1
 
 
-def _address(entry: dict[str, Any], secrets: _Secrets) -> Address:
-    index = entry.get("index")
-
-    if index is not None and not isinstance(index, str | int):
-        raise ValueError("resource index is neither a string nor a number")
+def _address(entry: _RawResourceChange, secrets: _Secrets) -> Address:
+    try:
+        path = parse_module_path(entry.module_address)
+    except ValueError as exc:
+        raise InputError("malformed module_address") from exc
 
     module = tuple(
-        (secrets.scrub_text(name), _scrub_key(key, secrets))
-        for name, key in parse_module_path(entry.get("module_address"))
+        (secrets.scrub_text(name), _scrub_key(key, secrets)) for name, key in path
     )
 
     return Address(
         module=module,
-        mode=entry["mode"],
-        type=secrets.scrub_text(entry["type"]),
-        name=secrets.scrub_text(entry["name"]),
-        index=_scrub_key(index, secrets),
-        full=secrets.scrub_text(entry["address"]),
+        mode=entry.mode,
+        type=secrets.scrub_text(entry.type),
+        name=secrets.scrub_text(entry.name),
+        index=_scrub_key(entry.index, secrets),
+        full=secrets.scrub_text(entry.address),
     )
 
 
@@ -494,7 +640,7 @@ def _copy(value: Any) -> Any:
 
 
 def _add_sensitive_variables(
-    secrets: _Secrets, root: dict[str, Any], values: dict[str, Any]
+    secrets: _Secrets, root: _RawModule, values: dict[str, _RawVariableValue]
 ) -> None:
     """Collect root variables' values and every declared default, if sensitive.
 
@@ -502,21 +648,22 @@ def _add_sensitive_variables(
     the values given for a run are in the plan's top-level ``variables``.
     Module variables' values are not in the plan, so only their defaults are.
     """
-    for key, decl in (root.get("variables") or {}).items():
-        if decl.get("sensitive"):
-            secrets.add_marked((values.get(key) or {}).get("value"), True)
+    for key, decl in root.variables.items():
+        if decl.sensitive and key in values:
+            secrets.add_marked(values[key].value, True)
 
     stack = [root]
 
     while stack:
         module = stack.pop()
 
-        for decl in (module.get("variables") or {}).values():
-            if decl.get("sensitive") and "default" in decl:
-                secrets.add_marked(decl["default"], True)
+        for decl in module.variables.values():
+            if decl.sensitive and "default" in decl.model_fields_set:
+                secrets.add_marked(decl.default, True)
 
-        for call in (module.get("module_calls") or {}).values():
-            stack.append(call.get("module") or {})
+        stack.extend(
+            call.module for call in module.module_calls.values() if call.module
+        )
 
 
 class _Secrets:
