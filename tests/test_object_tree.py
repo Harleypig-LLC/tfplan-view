@@ -106,14 +106,14 @@ def test_nested_modules_drop_the_module_keyword_and_the_lone_resource():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        └── firewall  (create)",
     ]
 
 
 def test_a_for_each_key_is_an_object_key_and_a_count_index_an_element():
     # Red if a count index is shown as `[0]` rather than an element `-`, or a
-    # for_each key unquoted.
+    # plain for_each key quoted.
     lines = tree(
         change(module=(("hosts", "a.example"), ("disk", 0))),
         change(module=(("hosts", "a.example"), ("disk", 1))),
@@ -122,11 +122,48 @@ def test_a_for_each_key_is_an_object_key_and_a_count_index_an_element():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        └── disk",
         "            ├── -  (create)",
         "            └── -  (create)",
     ]
+
+
+def _key_line(key):
+    lines = tree(change(type_="x_thing", name="this", index=key), detailed=True)
+
+    return lines[1]
+
+
+@pytest.mark.parametrize("key", ["harleydev.com", "a b", 'say "hi"', "-x", "masked"])
+def test_a_for_each_key_is_bare(key):
+    # Red if a plain key is quoted, as the address syntax would write it (#38).
+    assert _key_line(key) == f"    └── {key}  (create)"
+
+
+@pytest.mark.parametrize(
+    "key", ["-", "<masked new data>", "<masked old data>", "<masked", "<maskedx", ""]
+)
+def test_a_key_that_would_read_as_something_else_keeps_its_quotes(key):
+    # Red if `-` (the element marker), a plan key spelling a mask, or an
+    # empty key, which would leave no label, is drawn bare.
+    assert _key_line(key) == f'    └── "{key}"  (create)'
+
+
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [("a\nb", "a\\nb"), ("a\x1bb", "a\\x1bb"), ("a\u202eb", "a\\u202eb")],
+)
+def test_a_bare_key_still_escapes_control_and_format_characters(key, shown):
+    # Red if dropping the quotes also drops the escaping: a newline would
+    # forge a tree line, an ESC drive the terminal.
+    assert _key_line(key) == f"    └── {shown}  (create)"
+
+
+def test_a_bare_key_doubles_a_backslash():
+    # Red if the backslash is not doubled, so a key spelling `\n` would
+    # read as an escape this tool made.
+    assert _key_line("a\\nb") == "    └── a\\\\nb  (create)"
 
 
 def test_a_root_resource_keeps_type_and_name():
@@ -150,7 +187,7 @@ def test_two_resources_in_one_instance_keep_their_names():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         "        ├── boot  (create)",
         "        └── vm  (create)",
     ]
@@ -425,7 +462,7 @@ def test_the_compact_view_rolls_up_below_the_module_key_and_one_level():
 
     assert lines == [
         "└── hosts",
-        '    └── "a.example"',
+        "    └── a.example",
         f"        ├── disk  (create, replace {TIMES}2)",
         f"        └── fw  (create {TIMES}3)",
     ]
@@ -478,7 +515,7 @@ def test_grouping_by_config_puts_the_object_under_the_config():
         width=None,
     )
 
-    assert text.startswith('c  +4 -/+2\n└── hosts\n    └── "a.example"\n')
+    assert text.startswith("c  +4 -/+2\n└── hosts\n    └── a.example\n")
 
 
 def test_grouping_by_action_drops_the_action_from_each_node():
@@ -495,13 +532,13 @@ def test_grouping_by_action_drops_the_action_from_each_node():
         "create  +4",
         "└── c  +4",
         "    └── hosts",
-        '        └── "a.example"',
+        "        └── a.example",
         "            ├── disk",
         f"            └── fw  ({TIMES}3)",
         "replace  -/+2",
         "└── c  -/+2",
         "    └── hosts",
-        '        └── "a.example"',
+        "        └── a.example",
         f"            └── disk  ({TIMES}2)",
     ]
 
@@ -551,7 +588,7 @@ def test_grouping_by_action_keeps_the_name_a_crowded_instance_shows():
         width=None,
     )
 
-    assert '        └── "a.example"\n            └── a\n' in text
+    assert "        └── a.example\n            └── a\n" in text
 
 
 # --- outputs ---------------------------------------------------------------
@@ -737,7 +774,7 @@ def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
     text, _ = _fixture("list_growth", tool)
 
     assert (
-        '└── terraform_data.zones\n    └── "harleydev.com"  (create)\n'
+        "└── terraform_data.zones\n    └── harleydev.com  (create)\n"
         "        └── input\n"
         '            ├── peer = "harleypig.dev"\n'
         '            └── zone = "harleydev.com"\n'
@@ -745,7 +782,7 @@ def test_an_unrelated_resource_keyed_by_a_user_name_shows_in_clear(tool):
 
 
 def _password_lines(text: str, key: str) -> list[str]:
-    block = text.split(f'"{key}"  (update)\n', 1)[1].split("(update)", 1)[0]
+    block = text.split(f"── {key}  (update)\n", 1)[1].split("(update)", 1)[0]
 
     return [line for line in block.splitlines() if "password = " in line]
 
@@ -773,7 +810,7 @@ def test_a_renamed_element_pairs_by_index_and_shows_only_the_name():
     # Red if elements unpaired by key are not paired by index: the renamed
     # user would be removed and added whole, passwords and all.
     text, _ = _fixture("password_changes")
-    block = text.split('"none"  (update)\n', 1)[1].split("(update)", 1)[0]
+    block = text.split("── none  (update)\n", 1)[1].split("(update)", 1)[0]
 
     assert 'name = "b.example" → "b.renamed"' in block
     assert "(added)" not in block

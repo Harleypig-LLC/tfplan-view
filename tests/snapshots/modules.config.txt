@@ -1,7 +1,7 @@
 modules  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
-│   └── "b.example"
+│   ├── a.example  (update)
+│   └── b.example
 │       ├── boot_disk  (create)
 │       ├── disks  (create ×2)
 │       ├── firewall  (create)

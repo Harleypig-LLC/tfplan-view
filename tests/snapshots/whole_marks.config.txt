@@ -1,7 +1,7 @@
 whole_marks  +3 outputs=1
 ├── hosts
-│   ├── "a.example"  (create)
-│   └── "b.example"  (create)
+│   ├── a.example  (create)
+│   └── b.example  (create)
 ├── terraform_data.accounts  (create)
 └── outputs
     └── server_configs  (create)

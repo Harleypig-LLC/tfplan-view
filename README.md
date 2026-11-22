@@ -232,8 +232,8 @@ quiet=no_changes.json broken=!`):
 ```text
 m  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
-│   └── "b.example"
+│   ├── a.example  (update)
+│   └── b.example
 │       ├── boot_disk  (create)
 │       ├── disks  (create ×2)
 │       ├── firewall  (create)
@@ -257,10 +257,13 @@ replace, `-` delete, then `move=`, `import=`, `forget=`, `other=` and
 
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
-  path `hosts` → `"b.example"` → `boot_disk`.
-- **A `for_each` key is an object key**, always quoted; a masked key is
-  bare (`<masked new data>#1`). **A `count` index is an array element**, drawn
-  `-`, as in YAML.
+  path `hosts` → `b.example` → `boot_disk`.
+- **A `for_each` key is an object key**, shown bare, as `b.example`. It
+  keeps its quotes only where bare it would read as something else: a key
+  that is exactly `-`, one starting `<masked`, and an empty one. A masked
+  key is bare (`<masked new data>#1`). **A `count` index is an array
+  element**, drawn `-`, as in YAML. The table's `ADDRESS` column keeps
+  Terraform's own syntax, `module.hosts["b.example"]`.
 - **A resource's `type.name` goes when it is the only changed resource in
   its module instance**; its name only named the object it is in. Where
   the instance holds more than one, each keeps its name, qualified by type
@@ -311,12 +314,12 @@ planned values; an update or a replace shows only what changes
 ```text
 m  +5 ~1 -1
 ├── hosts
-│   ├── "a.example"  (update)
+│   ├── a.example  (update)
 │   │   ├── input
 │   │   │   └── tags
 │   │   │       └── "db"  (added)
 │   │   └── output = (known after apply)  (was set)
-│   └── "b.example"
+│   └── b.example
 │       ├── boot_disk  (create)
 │       │   └── input = "b.example-boot"
 │       ├── disks
@@ -378,7 +381,7 @@ m  +5 ~1 -1
   rotated):
 
   ```text
-      └── "one"  (update)
+      └── one  (update)
           ├── input
           │   └── -
           │       ├── name = "a.example"  (changed)
@@ -517,8 +520,8 @@ previous address is parsed and its keys are masked the same way, with the
 same numbers, so it never shows a key the current address masks. One that
 does not parse is masked whole.
 
-A mask is always bare and a plan string always quoted, so a mask never
-reads as a plan value or key spelling a marker.
+A mask is always bare, and a plan value or key that spells a marker is
+always quoted, so a mask never reads as plan text.
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
 rest of the output:

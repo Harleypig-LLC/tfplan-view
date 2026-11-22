@@ -12,15 +12,15 @@ create  +17 outputs=5
 │   └── terraform_data.zones
 ├── modules  +5
 │   └── hosts
-│       └── "b.example"
+│       └── b.example
 │           ├── boot_disk
 │           ├── disks  (×2)
 │           ├── firewall
 │           └── instance
 ├── ordinary  +3 outputs=2
 │   ├── modules
-│   │   ├── "a.example"
-│   │   └── "b.example"
+│   │   ├── a.example
+│   │   └── b.example
 │   ├── terraform_data.copy
 │   └── outputs
 │       ├── hosts
@@ -29,8 +29,8 @@ create  +17 outputs=5
 │   └── terraform_data.created
 └── whole_marks  +3 outputs=1
     ├── hosts
-    │   ├── "a.example"
-    │   └── "b.example"
+    │   ├── a.example
+    │   └── b.example
     ├── terraform_data.accounts
     └── outputs
         └── server_configs
@@ -44,7 +44,7 @@ update  ~12 outputs=1
 │   └── terraform_data.db_users
 ├── modules  ~1
 │   └── hosts
-│       └── "a.example"
+│       └── a.example
 ├── password_changes  ~4
 │   └── terraform_data.users  (×4)
 └── sensitive  ~3 outputs=1

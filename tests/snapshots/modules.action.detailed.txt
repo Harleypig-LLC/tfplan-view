@@ -1,7 +1,7 @@
 create  +5
 └── modules  +5
     └── hosts
-        └── "b.example"
+        └── b.example
             ├── boot_disk
             │   └── input = "b.example-boot"
             ├── disks
@@ -23,7 +23,7 @@ create  +5
 update  ~1
 └── modules  ~1
     └── hosts
-        └── "a.example"
+        └── a.example
             ├── input
             │   └── tags
             │       └── "db"  (added)

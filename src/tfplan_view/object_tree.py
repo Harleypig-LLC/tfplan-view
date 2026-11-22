@@ -1,8 +1,8 @@
 """The tree view's content: each address as a path into one object.
 
 ``module.hosts["a"].module.disk[0].linode_instance_disk.this`` is the path
-``hosts`` → ``"a"`` → ``disk`` → element 0. ``module.`` keywords go, a
-``for_each`` key is an object key, and a ``count`` index is an array
+``hosts`` → ``a`` → ``disk`` → element 0. ``module.`` keywords go, a
+``for_each`` key is an object key, bare, and a ``count`` index is an array
 element, drawn ``-``. The trailing ``type.name`` goes too when it is the
 only changed resource in its module instance; otherwise it stays, by name,
 qualified by type only where two in the instance share a name. A root
@@ -140,12 +140,27 @@ def _step_label(step: _Step) -> str:
         return OUTPUTS
 
     if kind == "key":
-        # A masked key is bare; a plan key is always quoted.
-        text = str(value)
-
-        return text if isinstance(value, Masked) else quoted(text)
+        return instance_key_text(value)
 
     return printable(str(value))
+
+
+def instance_key_text(key: str) -> str:
+    """A ``for_each`` key: bare, unless it would read as something else.
+
+    A plan key is quoted only where bare it would pass for the element
+    marker, a mask, or nothing at all; a masked key is always bare, as its
+    own marker.
+    """
+    text = str(key)
+
+    if isinstance(key, Masked):
+        return text
+
+    if text in ("", ELEMENT) or text.startswith("<masked"):
+        return quoted(text)
+
+    return printable(text)
 
 
 def _step_order(step: _Step) -> tuple[int, Any]:
