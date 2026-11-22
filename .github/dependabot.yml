@@ -8,10 +8,15 @@ updates:
     schedule:
       interval: weekly
 
-  - package-ecosystem: pip # the hashed Poetry install
+  # The hashed Poetry install: bump Poetry itself only. Its dependencies are
+  # pinned to what that Poetry release resolves, so regenerate the whole file
+  # with hashes when Poetry moves rather than bumping them one by one.
+  - package-ecosystem: pip
     directory: /.github/requirements
     schedule:
       interval: weekly
+    allow:
+      - dependency-name: poetry
 
   - package-ecosystem: docker
     directory: /
