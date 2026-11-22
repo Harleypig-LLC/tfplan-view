@@ -1,7 +1,8 @@
 create  +1
 └── sensitive  +1  [created]
 update  ~3 outputs=1
-└── sensitive  ~3 outputs=1  [in_list: input, output; in_map: input, output; top: input, output; output.secret_out]
+└── sensitive  ~3 outputs=1  [in_list: input, output; in_map: input, output;
+                              top: input, output; output.secret_out]
 delete  -1
 └── sensitive  -1  [destroyed]
 

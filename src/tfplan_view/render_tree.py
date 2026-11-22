@@ -18,6 +18,7 @@ values under it. What is shown, and in what order, is
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from tfplan_view.model import Action, ConfigPlan
@@ -41,6 +42,14 @@ ASCII_GLYPHS = ("|-- ", "`-- ", "|   ", "    ")
 
 GAP = "  "
 
+# The width brackets wrap to when the caller names none.
+DEFAULT_WIDTH = 80
+
+# Where a bracket may break: after the separator between entries, between
+# an entry's attributes, or after its name's colon.
+_BREAK = re.compile(r"(?<=[,;:] )")
+_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
 _RESET = "\x1b[0m"
 _BOLD = "1"
 _DIM = "2"
@@ -57,8 +66,8 @@ _ACTION_COLOURS = {
     Action.OTHER: "37",
 }
 
-# A drawn node: its label and its children.
-_Node = tuple[str, list["_Node"]]
+# A drawn node: its label, the bracket that follows it (or ""), its children.
+_Node = tuple[str, str, list["_Node"]]
 
 
 class _Style:
@@ -88,17 +97,23 @@ def render_tree(
     detailed: bool,
     color: bool,
     ascii: bool = False,
+    width: int = DEFAULT_WIDTH,
 ) -> str:
-    """The tree for ``configs`` and the summary line, newline-terminated."""
+    """The tree for ``configs`` and the summary line, newline-terminated.
+
+    A bracket that would run past ``width`` columns wraps, its continuation
+    lines indented under the bracket. Nothing else wraps; an entry longer
+    than the room left stays whole.
+    """
     style = _Style(color)
     glyphs = ASCII_GLYPHS if ascii else UNICODE_GLYPHS
 
     lines: list[str] = []
 
     for top in group_configs(configs, group):
-        label, children = _group_node(top, detailed, style)
+        label, _, children = _group_node(top, detailed, style)
         lines.append(label)
-        _draw(children, "", glyphs, lines)
+        _draw(children, "", glyphs, width, lines)
 
     if lines:
         lines.append("")
@@ -108,13 +123,50 @@ def render_tree(
     return "\n".join(lines) + "\n"
 
 
-def _draw(nodes: list[_Node], prefix: str, glyphs: tuple[str, ...], out: list[str]):
+def _draw(
+    nodes: list[_Node],
+    prefix: str,
+    glyphs: tuple[str, ...],
+    width: int,
+    out: list[str],
+) -> None:
     branch, last_branch, cont, last_cont = glyphs
 
-    for i, (label, children) in enumerate(nodes):
+    for i, (label, bracket, children) in enumerate(nodes):
         last = i == len(nodes) - 1
-        out.append(prefix + (last_branch if last else branch) + label)
-        _draw(children, prefix + (last_cont if last else cont), glyphs, out)
+        below = prefix + (last_cont if last else cont)
+        head = prefix + (last_branch if last else branch) + label
+
+        if bracket:
+            head += GAP
+            indent = below + " " * (_visible(head) - len(below) + 1)
+            out.extend(_wrap(head, bracket, indent, width))
+
+        else:
+            out.append(head)
+
+        _draw(children, below, glyphs, width, out)
+
+
+def _visible(text: str) -> int:
+    return len(_ESCAPE.sub("", text))
+
+
+def _wrap(head: str, bracket: str, indent: str, width: int) -> list[str]:
+    """``head + bracket`` broken at separators to fit ``width``."""
+    lines: list[str] = []
+    line = head
+
+    for piece in _BREAK.split(bracket):
+        if line not in (head, indent) and _visible(line + piece.rstrip()) > width:
+            lines.append(line.rstrip())
+            line = indent
+
+        line += piece
+
+    lines.append(line.rstrip())
+
+    return lines
 
 
 def _join(*parts: str) -> str:
@@ -126,17 +178,17 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
         name = style(printable(top.label), _BOLD)
 
         if top.failed:
-            return _join(name, style("FAILED: did not plan", _RED_BOLD)), []
+            return _join(name, style("FAILED: did not plan", _RED_BOLD)), "", []
 
         if top.clean:
-            return _join(name, style("clean", _DIM)), []
+            return _join(name, style("clean", _DIM)), "", []
 
         children = [
             _bucket_node(style.action(b.action), b, detailed, style)
             for b in top.buckets
         ]
 
-        return _join(name, style.counts(top.counts)), children
+        return _join(name, style.counts(top.counts)), "", children
 
     action = top.buckets[0].action
     children = [
@@ -149,7 +201,7 @@ def _group_node(top: Group, detailed: bool, style: _Style) -> _Node:
         for b in top.buckets
     ]
 
-    return _join(style.action(action), style.counts(top.counts)), children
+    return _join(style.action(action), style.counts(top.counts)), "", children
 
 
 def _bucket_node(label: str, bucket: Bucket, detailed: bool, style: _Style) -> _Node:
@@ -162,9 +214,9 @@ def _path_node(label: str, node: PathNode, detailed: bool, style: _Style) -> _No
     ]
 
     if detailed:
-        return label, [_entry_node(entry) for entry in node.entries] + children
+        return label, "", [_entry_node(entry) for entry in node.entries] + children
 
-    return _join(label, _bracket(node.entries)), children
+    return label, _bracket(node.entries), children
 
 
 def _bracket(entries: Sequence[Entry]) -> str:
@@ -181,10 +233,14 @@ def _bracket(entries: Sequence[Entry]) -> str:
 def _entry_node(entry: Entry) -> _Node:
     values = known_values(entry.item.after, entry.item.after_unknown)
 
-    return entry.label(), [
-        (f"{path} = {value_text(value)}" if path else value_text(value), [])
-        for path, value in values
-    ]
+    return (
+        entry.label(),
+        "",
+        [
+            (f"{path} = {value_text(value)}" if path else value_text(value), "", [])
+            for path, value in values
+        ],
+    )
 
 
 def _summary_line(configs: Sequence[ConfigPlan], style: _Style) -> str:

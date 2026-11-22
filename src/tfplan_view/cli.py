@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import io
 import os
+import shutil
 import sys
 from collections.abc import Sequence
 
 from tfplan_view import __version__
 from tfplan_view.model import load_config
-from tfplan_view.render_tree import render_tree
+from tfplan_view.render_tree import DEFAULT_WIDTH, UNICODE_GLYPHS, render_tree
 from tfplan_view.sources import InputError, UsageError, resolve_sources
 
 EXIT_OK = 0
@@ -102,6 +104,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     # argparse itself exits 2 on a usage error, which is the contract's code.
     args = parser.parse_args(argv)
 
+    # Refused before any plan is read, so an unbuilt output is a usage error
+    # whatever the sources are.
+    if args.interactive:
+        print(f"{PROG}: --interactive is not implemented yet (#8)", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.format == "table":
+        print(f"{PROG}: --format table is not implemented yet (#6)", file=sys.stderr)
+        return EXIT_USAGE
+
     try:
         sources = resolve_sources(args.sources)
     except UsageError as exc:
@@ -119,25 +131,55 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_INPUT
 
-    if args.interactive:
-        print(f"{PROG}: --interactive is not implemented yet (#8)", file=sys.stderr)
-        return EXIT_USAGE
+    out = sys.stdout
+    unicode_ok = can_encode(out, "".join(UNICODE_GLYPHS))
 
-    if args.format == "table":
-        print(f"{PROG}: --format table is not implemented yet (#6)", file=sys.stderr)
-        return EXIT_USAGE
+    # Plan text the stream cannot encode is written as backslash escapes
+    # rather than raising UnicodeEncodeError partway through the tree.
+    if isinstance(out, io.TextIOWrapper):
+        out.reconfigure(errors="backslashreplace")
 
-    sys.stdout.write(
-        render_tree(
-            configs,
-            group=args.group,
-            detailed=args.detailed,
-            color=use_color(args.no_color),
-            ascii=args.ascii,
-        )
+    text = render_tree(
+        configs,
+        group=args.group,
+        detailed=args.detailed,
+        color=use_color(args.no_color),
+        ascii=args.ascii or not unicode_ok,
+        width=output_width(),
     )
 
+    try:
+        out.write(text)
+        out.flush()
+
+    except BrokenPipeError:
+        # The reader stopped (`| head`): not an error of ours. Point stdout
+        # at devnull so the interpreter's final flush cannot raise again.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, out.fileno())
+        os.close(devnull)
+
     return EXIT_OK
+
+
+def can_encode(stream: object, text: str) -> bool:
+    """Whether ``stream``'s encoding can write ``text``."""
+    encoding = getattr(stream, "encoding", None) or "ascii"
+
+    try:
+        text.encode(encoding)
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+    return True
+
+
+def output_width() -> int:
+    """The terminal's width, or the default when stdout is not one."""
+    if not sys.stdout.isatty():
+        return DEFAULT_WIDTH
+
+    return shutil.get_terminal_size((DEFAULT_WIDTH, 24)).columns
 
 
 def use_color(no_color: bool) -> bool:

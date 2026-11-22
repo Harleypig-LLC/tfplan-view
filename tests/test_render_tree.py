@@ -1,9 +1,11 @@
 import os
+import re
+import unicodedata
 from pathlib import Path
 
 import pytest
 
-from tfplan_view.model import Action, Address, Change, ConfigPlan, load_config
+from tfplan_view.model import MASKED, Action, Address, Change, ConfigPlan, load_config
 from tfplan_view.render_tree import render_tree
 from tfplan_view.sources import Source
 
@@ -36,9 +38,15 @@ def configs_for(name: str, tool: str) -> list[ConfigPlan]:
     return every_case(tool) if name == "all" else [load(name, tool)]
 
 
-def render(configs, group="config", detailed=False, color=False, ascii=False):
+# Snapshots are taken at a fixed width, whatever the terminal running them.
+WIDTH = 80
+
+
+def render(
+    configs, group="config", detailed=False, color=False, ascii=False, width=WIDTH
+):
     return render_tree(
-        configs, group=group, detailed=detailed, color=color, ascii=ascii
+        configs, group=group, detailed=detailed, color=color, ascii=ascii, width=width
     )
 
 
@@ -218,6 +226,87 @@ def test_control_characters_in_plan_text_are_escaped():
         assert "\x9b" not in output
         assert "\x07" not in output
         assert all(
-            line.startswith(("c\\x0a", "└──", "    ", "Summary")) or not line
+            line.startswith(("c\\n", "└──", "    ", "Summary")) or not line
             for line in output.splitlines()
         )
+
+
+# --- wrapping long brackets ------------------------------------------------
+
+
+@pytest.mark.parametrize("width", [40, 60, 80, 120])
+@pytest.mark.parametrize("ascii", [False, True], ids=["unicode", "ascii"])
+def test_brackets_wrap_to_the_width(width, ascii):
+    output = render(every_case("plans"), width=width, ascii=ascii)
+
+    # An entry longer than the room left stays whole, so check only lines
+    # that can break: those holding a separator.
+    for line in output.splitlines()[:-1]:
+        if len(line) > width:
+            assert not any(sep in line.split("[", 1)[-1] for sep in ("; ", ", ")), line
+
+
+def test_a_wrapped_bracket_continues_under_its_opening_bracket():
+    lines = render([load("every_action")], width=80).splitlines()
+    head = next(i for i, line in enumerate(lines) if "replace  [" in line)
+    column = lines[head].index("[") + 1
+
+    continuation = lines[head + 1 : head + 4]
+    assert all(line.startswith("│") for line in continuation)
+    assert all(line[column - 1] == " " and line[column] != " " for line in continuation)
+    assert lines[head + 3].endswith("content_sha512, id]")
+
+
+def test_wrapping_counts_visible_columns_not_colour_codes():
+    plain = render(every_case("plans"), width=60)
+    coloured = render(every_case("plans"), width=60, color=True)
+
+    stripped = re.sub(r"\x1b\[[0-9;]*m", "", coloured)
+
+    assert stripped == plain
+
+
+def test_wrapping_loses_and_reorders_nothing():
+    wide = render(every_case("plans"), width=10_000)
+    narrow = render(every_case("plans"), width=30)
+
+    def words(text):
+        return re.sub(r"[│|]", " ", text).split()
+
+    assert words(narrow) == words(wide)
+
+
+# --- the detailed view shows a real "(sensitive)" apart from a mask --------
+
+
+def _detailed_after(after, after_unknown=None):
+    item = Change(
+        config="c",
+        action=Action.CREATE,
+        actions=("create",),
+        address=Address(
+            module=(), mode="managed", type="t", name="n", index=None, full="t.n"
+        ),
+        changed=(),
+        after=after,
+        after_unknown=after_unknown if after_unknown is not None else {},
+    )
+
+    return render([ConfigPlan(name="c", failed=False, changes=(item,))], detailed=True)
+
+
+def test_a_plan_string_spelling_sensitive_is_quoted_not_bare():
+    output = _detailed_after({"real": "(sensitive)", "masked": MASKED})
+
+    assert 'real = "(sensitive)"' in output
+    assert "masked = (sensitive)" in output
+
+
+@pytest.mark.parametrize(
+    "key", ["k\x9b[2J", "k‮", "k\nforged", "k\x1b]0;t\x07", "k\U000e0041"]
+)
+def test_a_hostile_map_key_cannot_reach_the_terminal(key):
+    output = _detailed_after({"m": {key: "v"}})
+
+    assert not any(unicodedata.category(c) in {"Cc", "Cf"} for c in output if c != "\n")
+    assert len(output.splitlines()) == 6

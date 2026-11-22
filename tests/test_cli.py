@@ -1,3 +1,4 @@
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from tfplan_view.cli import (
     EXIT_USAGE,
     build_parser,
     main,
+    output_width,
     use_color,
 )
 
@@ -308,3 +310,107 @@ def test_python_dash_m_runs_the_cli():
 
     assert result.returncode == 0
     assert "usage: tfplan-view" in result.stdout
+
+
+# --- unbuilt outputs are refused before any plan is read -------------------
+
+
+@pytest.mark.parametrize(
+    ("argv", "issue"),
+    [(["--format", "table"], "#6"), (["--interactive"], "#8")],
+    ids=["table", "interactive"],
+)
+def test_unbuilt_outputs_are_refused_before_reading_sources(
+    capsys, tmp_path, argv, issue
+):
+    status, out, err = run(capsys, *argv, f"x={tmp_path}/missing.json", "nodir")
+
+    assert status == EXIT_USAGE
+    assert out == ""
+    assert f"not implemented yet ({issue})" in err
+    assert "missing.json" not in err
+
+
+# --- streams that cannot encode the glyphs --------------------------------
+
+
+def ascii_stdout(monkeypatch, encoding="ascii"):
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding)
+    monkeypatch.setattr(sys, "stdout", stream)
+
+    return stream, buffer
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_a_stream_that_cannot_encode_box_glyphs_gets_ascii(monkeypatch, encoding):
+    stream, buffer = ascii_stdout(monkeypatch, encoding)
+
+    status = main([f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode(encoding)
+    assert status == EXIT_OK
+    assert "|-- create" in output
+    assert "├" not in output
+
+
+def test_plan_text_the_stream_cannot_encode_is_escaped_not_raised(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch)
+
+    status = main([f"héllo✓={FIXTURE_PLANS}/no_changes.json"])
+    stream.flush()
+
+    output = buffer.getvalue().decode("ascii")
+    assert status == EXIT_OK
+    assert "h\\xe9llo\\u2713  clean" in output
+
+
+def test_a_utf8_stream_keeps_the_box_glyphs(monkeypatch):
+    stream, buffer = ascii_stdout(monkeypatch, "utf-8")
+
+    main([f"m={FIXTURE_PLANS}/modules.json"])
+    stream.flush()
+
+    assert "├── create" in buffer.getvalue().decode("utf-8")
+
+
+# --- a closed pipe ---------------------------------------------------------
+
+
+def test_a_reader_that_stops_early_gets_no_traceback(tmp_path):
+    # More than a pipe buffer (64 KiB on Linux) of output, so the write
+    # really meets the closed pipe.
+    sources = [f"c{i}={FIXTURE_PLANS}/every_action.json" for i in range(200)]
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "tfplan_view", "--detailed", *sources],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None and proc.stderr is not None
+
+    proc.stdout.readline()
+    proc.stdout.close()
+    err = proc.stderr.read()
+    proc.stderr.close()
+
+    assert proc.wait(timeout=60) == EXIT_OK
+    assert err == b""
+
+
+# --- width -----------------------------------------------------------------
+
+
+def test_width_is_the_default_when_stdout_is_not_a_terminal(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
+    monkeypatch.setenv("COLUMNS", "200")
+
+    assert output_width() == 80
+
+
+def test_width_follows_the_terminal(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setenv("COLUMNS", "132")
+
+    assert output_width() == 132
