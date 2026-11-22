@@ -1,0 +1,6 @@
+# Read by the hadolint run in .github/workflows/image.yml. Without a
+# repo-local file the containerized hadolint falls back to its defaults.
+failure-threshold: warning
+trustedRegistries:
+  - docker.io
+  - ghcr.io
