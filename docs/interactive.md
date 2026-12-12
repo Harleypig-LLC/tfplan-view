@@ -82,9 +82,10 @@ starts its name in the same column.
 Below the tree, the summary counts the failed, changed and no-change
 configs, for example `Summary: 1 failed; 10 with changes (+18 ~15 …); 1
 with no change`. It names no config, as the tree already lists them; the
-printed summary line still does. The failed count is red when anything
-failed. The summary has a background of its own, different from both the
-tree above it and the key menu under it, and no line sets it apart.
+printed summary line still does, in the tree's order, as the printed table
+does. The failed count is red when anything failed. The summary has a
+background of its own, different from both the tree above it and the key
+menu under it, and no line sets it apart.
 
 ## Secrets and plan text
 
