@@ -26,6 +26,19 @@ tui = ["textual>=8"]
 tfplan-view = "tfplan_view.cli:main"
 
 [dependency-groups]
+# ICEBOX: 2026-12-12 - pin node for the bundled pyright; supply chain.
+# The pyright wheel bundles its JavaScript under pyright/dist/ at the
+# wheel's own version, so nothing is fetched from npm and the wheel's hash
+# is in poetry.lock. Two gaps are deferred:
+# 1. Node itself is whatever `node` is on PATH. The pyright[nodejs] extra
+#    would pin it: it adds nodejs-wheel-binaries, hashed in poetry.lock.
+# 2. Nothing checks that the bundled copy is used. A pyright bump whose
+#    wheel lacks dist/, or PYRIGHT_PYTHON_FORCE_VERSION in the environment,
+#    would bring back the unhashed npm download silently.
+# Revisit on a pyright version bump or any supply-chain hardening pass.
+# Keywords: pin node, nodejs, npm download, unhashed, supply chain,
+# bundled pyright, PYRIGHT_PYTHON_FORCE_VERSION.
+# See #59 - pyright hook and findings.
 dev = ["pyright==1.1.414", "pytest>=9", "ruff==0.17.6"]
 
 [tool.poetry]
