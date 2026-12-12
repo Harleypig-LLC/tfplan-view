@@ -400,9 +400,11 @@ class Change(_Ours):
     replace; one through a key the by-value rule masks is cut short before
     that key. ``unchanged`` are the paths masked on both sides whose real
     values are equal, in the diff's coordinates (``after``'s index for a
-    list element paired by :func:`pair_elements`): the one result of
-    comparing them, made while both are in hand, and all that is kept of
-    it.
+    list element paired by :func:`pair_elements`), and each element of a
+    list with no pairing key that holds a mask, has nothing unknown, and
+    equals a ``before`` element of its own (its masked paths are noted
+    too, as for any pair): the one result of comparing them, made while
+    both are in hand, and all that is kept of it.
 
     ``create_before_destroy`` is set for a replace planned ``+/-``;
     ``forget`` for a replace that forgets the old object instead of
@@ -1800,8 +1802,10 @@ class _Secrets:
 
         The before side's masked elements are drafted quietly for it, with
         no note and no comparison, then built for real against their pairs.
-        A list the diff cannot pair has no pairs, so nothing below it is
-        compared: the diff shows such a list's elements whole.
+        A list the diff cannot pair by key is paired by :func:`_equal_pairs`
+        instead, and each paired after element holding a mask is noted
+        unchanged: the diff shows such a list's elements whole, and leaves
+        out a pair this notes.
         """
         if other is None or not isinstance(other.masked, list) or not values:
             return {}
@@ -1813,7 +1817,27 @@ class _Secrets:
         ]
         self._quiet = quiet
 
-        return pair_elements(drafts, other.masked)[1]
+        key, pairs = pair_elements(drafts, other.masked)
+
+        if key is not None or not isinstance(other.value, list):
+            return pairs
+
+        pairs = _equal_pairs(values, other.value)
+        unknowns = other.unknown if isinstance(other.unknown, list) else []
+
+        for j in pairs.values():
+            shown = other.masked[j]
+
+            # An element with a part still unknown changes, whatever its
+            # known parts say. A wholly masked element is noted by _compare
+            # as it is walked.
+            if j < len(unknowns) and _any_true(unknowns[j]):
+                continue
+
+            if not isinstance(shown, Masked) and _holds_mask(shown):
+                self.unchanged.append((*other.path, j))
+
+        return pairs
 
 
 class _OtherSide(NamedTuple):
@@ -1951,9 +1975,42 @@ def pair_elements(
     return key, pairs
 
 
-def _same_json(a: Any, b: Any) -> bool:
+def _equal_pairs(before: list[Any], after: list[Any]) -> dict[int, int]:
+    """Each before element's equal after element, by real value, one for one.
+
+    For a list with no pairing key: an element pairs only with an equal
+    one, never by index, so two different elements are never taken for
+    one. Equal elements pair as a multiset, in order, so of two equal
+    copies before and one after, one copy is left unpaired. The values are
+    compared here and only the indexes leave.
+    """
+    free: dict[str, list[int]] = {}
+
+    for j, item in enumerate(after):
+        free.setdefault(_json_text(item), []).append(j)
+
+    pairs: dict[int, int] = {}
+
+    for i, item in enumerate(before):
+        slots = free.get(_json_text(item))
+
+        if slots:
+            pairs[i] = slots.pop(0)
+
+    return pairs
+
+
+def _holds_mask(value: Any) -> bool:
+    return any(isinstance(leaf, Masked) for leaf in _leaves(value))
+
+
+def _json_text(value: Any) -> str:
     # As JSON, so true and 1, or 1 and 1.0, are not taken for the same.
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return json.dumps(value, sort_keys=True)
+
+
+def _same_json(a: Any, b: Any) -> bool:
+    return _json_text(a) == _json_text(b)
 
 
 def _remember(table: dict[Any, list[_Found]], key: Any, found: _Found) -> None:

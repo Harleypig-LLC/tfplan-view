@@ -453,6 +453,28 @@ def planned_nodes(after: Any, after_unknown: Any, named: bool = False) -> list[N
 # --- differences -----------------------------------------------------------
 
 
+def _same_unmasked(old: Any, new: Any) -> bool:
+    """Whether two masked values read the same with every marker taken as
+    the same marker: the prior side's ``<masked old data>`` and the planned
+    side's ``<masked new data>`` hide what the model compared. Leaves
+    compare by type as well, as the model's JSON comparison does, so
+    ``true`` is not ``1`` and ``1`` is not ``1.0``."""
+    if isinstance(old, Masked) or isinstance(new, Masked):
+        return isinstance(old, Masked) and isinstance(new, Masked)
+
+    if isinstance(old, dict) and isinstance(new, dict):
+        return old.keys() == new.keys() and all(
+            _same_unmasked(old[k], new[k]) for k in old
+        )
+
+    if isinstance(old, list) and isinstance(new, list):
+        return len(old) == len(new) and all(
+            _same_unmasked(a, b) for a, b in zip(old, new, strict=True)
+        )
+
+    return type(old) is type(new) and old == new
+
+
 class _Diff:
     """The differences between a masked ``before`` and ``after``."""
 
@@ -572,12 +594,14 @@ class _Diff:
         children: list[Node] = []
 
         if pairing is None:
+            kept_before, kept_after = self._kept(before, after, path)
+
             for i, item in enumerate(before):
-                if item not in after:
+                if i not in kept_before and item not in after:
                     children += self._whole(item, None, "removed", (*path, i))
 
             for i, item in enumerate(after):
-                if u(i) is True or item not in before:
+                if u(i) is True or (i not in kept_after and item not in before):
                     children += self._whole(item, u(i), "added", (*path, i))
 
         else:
@@ -613,6 +637,31 @@ class _Diff:
                 ELEMENT if key is None else key, note=self._tag(path), children=children
             )
         ]
+
+    def _kept(
+        self, before: list[Any], after: list[Any], path: tuple[str | int, ...]
+    ) -> tuple[set[int], set[int]]:
+        """The elements of an unkeyed list left out as unchanged under masks.
+
+        The model notes each after element it found equal in real value to
+        a before element of its own. Each is kept with the first unkept
+        before element that reads the same once masks are set aside, one
+        for one; one with no such element still shows.
+        """
+        kept_before: set[int] = set()
+        kept_after: set[int] = set()
+
+        for j, new in enumerate(after):
+            if (*path, j) not in self.unchanged:
+                continue
+
+            for i, old in enumerate(before):
+                if i not in kept_before and _same_unmasked(old, new):
+                    kept_before.add(i)
+                    kept_after.add(j)
+                    break
+
+        return kept_before, kept_after
 
     def _whole(
         self, item: Any, unknown: Any, how: str, path: tuple[str | int, ...]

@@ -28,7 +28,10 @@ both sides, the two real values are compared while both are in hand, and
 only the answer, equal or not, is kept: it is what lets the tree leave an
 unchanged secret out. List elements are compared as the tree pairs them,
 so a secret in an element that moved to another index is compared with
-itself.
+itself. In a list the tree cannot pair by key, an element holding a
+secret is compared whole with the other side's elements, never by index:
+it is unchanged only where an equal element is there, each element
+pairing with one equal element at most.
 
 Both values are masked by two rules, and either alone leaks on real
 plans:
