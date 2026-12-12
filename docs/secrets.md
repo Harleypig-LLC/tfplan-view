@@ -100,7 +100,8 @@ plan string; the tree quotes one only where bare it would read as the
 tree's own text ([What it shows](output.md#the-tree)).
 
 `--explain-masking` lists every mask, one entry each, wrapped like the
-rest of the output:
+rest of the output (the first two entries of `tfplan-view
+--explain-masking s=ordinary.json`):
 
 ```text
 Masked:

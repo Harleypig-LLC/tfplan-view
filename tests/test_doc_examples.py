@@ -82,12 +82,15 @@ EXAMPLES = {
         "tfplan-view --format table --width 80 --detailed s=sensitive.json",
         compare="head",
     ),
+    "secrets-explain-masking": Example(
+        "docs/secrets.md",
+        "tfplan-view --explain-masking s=ordinary.json",
+        compare="excerpt",
+    ),
 }
 
 # Blocks no command regenerates, by document and first line.
 EXEMPT = {
-    # The prose names no plan or command for it.
-    ("docs/secrets.md", "Masked:"),
     # Hand-written; --help prints argparse's own usage, wrapped its own way.
     (
         "docs/usage.md",
