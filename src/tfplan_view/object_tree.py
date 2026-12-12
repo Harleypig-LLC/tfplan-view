@@ -456,7 +456,9 @@ def planned_nodes(after: Any, after_unknown: Any, named: bool = False) -> list[N
 def _same_unmasked(old: Any, new: Any) -> bool:
     """Whether two masked values read the same with every marker taken as
     the same marker: the prior side's ``<masked old data>`` and the planned
-    side's ``<masked new data>`` hide what the model compared."""
+    side's ``<masked new data>`` hide what the model compared. Leaves
+    compare by type as well, as the model's JSON comparison does, so
+    ``true`` is not ``1`` and ``1`` is not ``1.0``."""
     if isinstance(old, Masked) or isinstance(new, Masked):
         return isinstance(old, Masked) and isinstance(new, Masked)
 
@@ -470,7 +472,7 @@ def _same_unmasked(old: Any, new: Any) -> bool:
             _same_unmasked(a, b) for a, b in zip(old, new, strict=True)
         )
 
-    return old == new
+    return type(old) is type(new) and old == new
 
 
 class _Diff:

@@ -401,9 +401,10 @@ class Change(_Ours):
     that key. ``unchanged`` are the paths masked on both sides whose real
     values are equal, in the diff's coordinates (``after``'s index for a
     list element paired by :func:`pair_elements`), and each element of a
-    list with no pairing key that holds a mask and equals a ``before``
-    element of its own: the one result of comparing them, made while both
-    are in hand, and all that is kept of it.
+    list with no pairing key that holds a mask, has nothing unknown, and
+    equals a ``before`` element of its own (its masked paths are noted
+    too, as for any pair): the one result of comparing them, made while
+    both are in hand, and all that is kept of it.
 
     ``create_before_destroy`` is set for a replace planned ``+/-``;
     ``forget`` for a replace that forgets the old object instead of
@@ -1822,11 +1823,17 @@ class _Secrets:
             return pairs
 
         pairs = _equal_pairs(values, other.value)
+        unknowns = other.unknown if isinstance(other.unknown, list) else []
 
         for j in pairs.values():
             shown = other.masked[j]
 
-            # A wholly masked element is noted by _compare as it is walked.
+            # An element with a part still unknown changes, whatever its
+            # known parts say. A wholly masked element is noted by _compare
+            # as it is walked.
+            if j < len(unknowns) and _any_true(unknowns[j]):
+                continue
+
             if not isinstance(shown, Masked) and _holds_mask(shown):
                 self.unchanged.append((*other.path, j))
 

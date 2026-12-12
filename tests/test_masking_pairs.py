@@ -263,6 +263,7 @@ def test_an_unchanged_masked_scalar_element_is_left_out():
     # Red if a wholly masked element of an unkeyed list is not compared.
     data = _unkeyed([SECRET], [SECRET], [True], [True])
     text = _shown(data)
+
     assert "(removed)" not in text
     assert "(added)" not in text
 
@@ -308,6 +309,39 @@ def test_one_kept_and_one_changed_masked_element():
     assert text.count("(added)") == 1
     leaked = "pw-new-000001" in text
     assert not leaked, "a secret reached the tree"
+
+
+def test_an_equal_masked_element_with_an_unknown_part_still_shows():
+    # Red if the pairing reads only the known values: the element's `arn`
+    # becomes known after apply, so it changes.
+    data = _unkeyed(
+        [{"password": SECRET, "arn": None}],
+        [{"password": SECRET, "arn": None}],
+        _pw_marks(1),
+        _pw_marks(1),
+    )
+    data["resource_changes"][0]["change"]["after_unknown"] = {"l": [{"arn": True}]}
+
+    assert _one(data).unchanged == (("l", 0, "password"),)
+
+    text = _shown(data)
+    assert "(known after apply)" in text
+
+
+def test_a_kept_element_pairs_with_a_twin_of_the_same_type():
+    # Red if the tree compares unmasked leaves with ==, where 1 == true:
+    # it would keep the `f = 1` element and show `f = true` removed.
+    data = _unkeyed(
+        [{"password": SECRET, "f": 1}, {"password": SECRET, "f": True}],
+        [{"password": SECRET, "f": True}],
+        _pw_marks(2),
+        _pw_marks(1),
+    )
+    text = _shown(data)
+
+    assert text.count("(removed)") == 1
+    assert "f = 1" in text
+    assert "f = true" not in text
 
 
 def test_an_unkeyed_pairing_keeps_no_secret():
