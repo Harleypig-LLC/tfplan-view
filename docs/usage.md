@@ -68,7 +68,8 @@ itself; a saved plan file is refused with exit 1. Convert it first:
 terraform show -json tfplan > tfplan.json   # or: tofu show -json tfplan
 ```
 
-Reading saved plan files directly is tracked in #13.
+Reading saved plan files directly is tracked in
+[#13 - accept saved plan files][i13].
 
 An argument containing `=` is `NAME=PATH` or `NAME=!`; anything else is a
 directory. Only the first `=` splits, so `NAME=a=b.json` reads the file
@@ -107,3 +108,5 @@ for cfg in account domains servers; do
 done
 tfplan-view "$tmp"
 ```
+
+[i13]: https://github.com/Harleypig-LLC/tfplan-view/issues/13
