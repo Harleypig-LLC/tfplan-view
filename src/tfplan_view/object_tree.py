@@ -596,12 +596,24 @@ class _Diff:
         if pairing is None:
             kept_before, kept_after = self._kept(before, after, path)
 
+            # Equal elements pair one for one, so a dropped or added copy
+            # of a duplicate shows.
+            for i, old in enumerate(before):
+                if i in kept_before:
+                    continue
+
+                for j, new in enumerate(after):
+                    if j not in kept_after and old == new:
+                        kept_before.add(i)
+                        kept_after.add(j)
+                        break
+
             for i, item in enumerate(before):
-                if i not in kept_before and item not in after:
+                if i not in kept_before:
                     children += self._whole(item, None, "removed", (*path, i))
 
             for i, item in enumerate(after):
-                if u(i) is True or (i not in kept_after and item not in before):
+                if u(i) is True or i not in kept_after:
                     children += self._whole(item, u(i), "added", (*path, i))
 
         else:
