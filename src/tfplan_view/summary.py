@@ -293,6 +293,7 @@ def summarize(configs: Sequence[ConfigPlan]) -> Summary:
     """Name the configs in :func:`tree_order`, so the line reads as the
     tree lists them."""
     configs = tree_order(configs)
+
     failed = tuple(c.name for c in configs if c.failed)
     clean = tuple(c.name for c in configs if c.clean)
     changing = [c for c in configs if not c.failed and not c.clean]
