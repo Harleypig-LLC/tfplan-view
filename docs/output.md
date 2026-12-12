@@ -89,7 +89,7 @@ replace ×2)`. Where a rolled-up action carries flags, the actions are
 separated by `;`. A root resource is one line.
 
 The summary line always names the failed configs, even as `0 failed`, so a
-failure never reads as "no changes".
+failure never reads as "no changes". It names configs in the tree's order.
 
 `--group action` puts the actions on top with each config under them,
 carrying that action's count, and the same object path under each config.
@@ -239,8 +239,8 @@ broken=!`):
 │ s      │ update    │                │ output.secret_out  │                   │
 │ s      │ delete    │ terraform_data │ terraform_data.    │                   │
 │        │           │                │ destroyed          │                   │
-│ quiet  │ no change │                │                    │                   │
 │ broken │ FAILED    │                │                    │                   │
+│ quiet  │ no change │                │                    │                   │
 └────────┴───────────┴────────────────┴────────────────────┴───────────────────┘
 
 Summary: 1 failed (broken);
@@ -254,11 +254,11 @@ after a name: the flags in parentheses, then the attributes an update or
 replace changes, never their values. Rows run in the order of the
 grouping, config then action with `--group config` and action then config
 with `--group action`, and within that by address, module path first and
-an index by number. Configs keep the order they were given in, failed and
-no-change ones included, where the tree lists those by name after the
-rest; actions keep the tree's order. A failed or no-change config is a row
-of its own under `--group config`, and only in the summary line under
-`--group action`.
+an index by number. Configs run in the tree's order, those with changes
+first in the order given, then the failed and no-change ones by name, and
+the summary line names them in that order too; actions keep the tree's
+order. A failed or no-change config is a row of its own under `--group
+config`, and only in the summary line under `--group action`.
 
 When the table is wider than the width it wraps to, `DETAIL` narrows
 first, as far as it can without cutting a word, so the address stays on
