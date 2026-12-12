@@ -45,6 +45,10 @@ include = ["src", "tests", ".github/scripts/prose-wrap", "tests/fixtures/generat
 pythonVersion = "3.11"
 
 [tool.ruff]
+# Extensionless Python scripts, which ruff's default discovery (`*.py`)
+# skips: named here so `ruff check .` in CI reads them as the commit hook
+# does. Keep in step with [tool.pyright] include above.
+extend-include = [".github/scripts/prose-wrap", "tests/fixtures/generate"]
 line-length = 88
 target-version = "py311"
 
