@@ -3,7 +3,7 @@
 Packaging and dependencies are managed with [Poetry][poetry] 2.x.
 
 ```sh
-poetry sync                      # install the package and the dev group
+poetry sync --extras tui         # the package, the dev group and Textual
 poetry run pytest                # tests
 poetry run ruff check .          # lint
 poetry run ruff format --check . # format
@@ -20,8 +20,11 @@ The version lives only in `pyproject.toml`; change it with
 metadata.
 
 `poetry sync --extras tui` adds the interactive interface's dependency,
-Textual; without it the tests that drive the interface are skipped. CI
-installs it.
+Textual; without it the tests that drive the interface are skipped, and
+pyright cannot resolve the interface's imports. CI installs it.
+
+The pre-commit hooks run pyright through `poetry run`, so the commit hook
+and CI check types with the one version `poetry.lock` pins.
 
 CI runs, for every pull request and every push to `main`, in one job whose
 check is named `ci`: `poetry check --lock`, ruff, pyright, markdownlint

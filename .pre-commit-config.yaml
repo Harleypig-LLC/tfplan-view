@@ -1,5 +1,7 @@
 # Run on every commit, check only: nothing here modifies a file. Fix with
 #   pre-commit run --config .pre-commit-config-fix.yaml --all-files
+# 4.4.0 is the first release that knows the `unsupported` languages.
+minimum_pre_commit_version: 4.4.0
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
@@ -46,6 +48,16 @@ repos:
         types: [markdown]
       - id: prose-wrap
         name: prose wrap (78 columns)
-        language: script
+        language: unsupported_script
         entry: .github/scripts/prose-wrap
         types: [markdown]
+      # The pyright CI runs: the dev group's pin, installed from poetry.lock
+      # into the project's own environment, so there is no second pin to
+      # keep in step. Checks the whole [tool.pyright] include set, as CI
+      # does, so it takes no filenames. Needs `poetry sync --extras tui`.
+      - id: pyright
+        name: pyright
+        language: unsupported
+        entry: poetry run pyright
+        types_or: [python, toml]
+        pass_filenames: false

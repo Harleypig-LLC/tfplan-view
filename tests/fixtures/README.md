@@ -110,13 +110,13 @@ path in `after_unknown`; it is never a `null` in `after`.
   imported, and `keepers` forces a replace.
 
 **`ordinary`** — ordinary values under a sensitive mark, as a real
-provider keeps them (#29). A sensitive variable holds `terraform_data`,
-`data`, `modules`, `hosts`, `input` and `example` beside canary 9, and is
-passed whole into `module.modules`, a `for_each` over `a.example` and
-`b.example`. Each ordinary value equals or is inside a resource type, a
-resource or module name, an output name, an attribute name or an instance
-key elsewhere in the plan, and none of them may mask it. Everything is a
-create, as stage1 is empty:
+provider keeps them ([#29 - masking blanked names][i29]). A sensitive
+variable holds `terraform_data`, `data`, `modules`, `hosts`, `input` and
+`example` beside canary 9, and is passed whole into `module.modules`, a
+`for_each` over `a.example` and `b.example`. Each ordinary value equals or
+is inside a resource type, a resource or module name, an output name, an
+attribute name or an instance key elsewhere in the plan, and none of them
+may mask it. Everything is a create, as stage1 is empty:
 
 - `module.modules["a.example"].terraform_data.data` and its `b.example`
   twin — `input.settings` is marked whole.
@@ -126,7 +126,8 @@ create, as stage1 is empty:
   show.
 - outputs `hosts` (a map keyed by instance key) and `modules` (the keys).
 
-**`whole_marks`** — a whole-marked output (#31), as a servers config's
+**`whole_marks`** — a whole-marked output
+([#31 - masking a whole-marked container][i31]), as a servers config's
 `server_configs` output is. A local `servers` maps `a.example` and
 `b.example` to a user and a size, and a sensitive variable `password`
 holds canary 10. Everything is a create:
@@ -157,8 +158,9 @@ passwords sensitive. stage2 changes no password in `none` (a user is
 renamed instead, so its element has no pair by name), one in `one`, two in
 `multiple` and all three in `all`; only those show.
 
-**`labels`** — elements named by their `label` (#39, #41), as Terraform
-emits them:
+**`labels`** — elements named by their `label`
+([#39 - name an element by its label][i39],
+[#41 - the labelled fixture][i41]), as Terraform emits them:
 
 - `terraform_data.firewall` — an object list of rules, each with a
   `label`. stage2 relabels `http` as `https`, which pairs by index, and
@@ -185,7 +187,8 @@ provider whose resource has a top-level `label`.
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.
 
-Not covered here: a config that **fails to plan** (#4's summary line).
+Not covered here: a config that **fails to plan** (the summary line from
+[#4 - compact tree output][i4]).
 There is no plan JSON for one, so that case belongs to the caller's
 wrapper, not to a fixture.
 
@@ -257,3 +260,9 @@ Compared field by field across every case; the actions, addresses,
 
 `format_version` is `1.2` in both. A renderer that keys on the provider's
 short name, or strips the registry host, sees no difference.
+
+[i4]: https://github.com/Harleypig-LLC/tfplan-view/issues/4
+[i29]: https://github.com/Harleypig-LLC/tfplan-view/issues/29
+[i31]: https://github.com/Harleypig-LLC/tfplan-view/issues/31
+[i39]: https://github.com/Harleypig-LLC/tfplan-view/issues/39
+[i41]: https://github.com/Harleypig-LLC/tfplan-view/issues/41
