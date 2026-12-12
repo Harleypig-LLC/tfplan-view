@@ -9,7 +9,7 @@ shown lives here and is layout-free:
   :class:`Bucket` objects (one config's changes for one action).
 * :class:`Counts` and :class:`Summary` give the per-config counts and the
   final line naming failed and no-change configs.
-* :func:`tree_order` puts the configs in the order a tree lists them.
+* :func:`tree_order` puts the configs in the order every view lists them.
 * :func:`table_rows` flattens the groups into one :class:`Row` per change,
   sorted by group, then by address, for a layout with no nesting.
 * :func:`known_values` flattens a planned value into the ``path = value``
@@ -290,6 +290,9 @@ def _named(n: int, word: str, names: Sequence[str]) -> str:
 
 
 def summarize(configs: Sequence[ConfigPlan]) -> Summary:
+    """Name the configs in :func:`tree_order`, so the line reads as the
+    tree lists them."""
+    configs = tree_order(configs)
     failed = tuple(c.name for c in configs if c.failed)
     clean = tuple(c.name for c in configs if c.clean)
     changing = [c for c in configs if not c.failed and not c.clean]
@@ -503,7 +506,8 @@ def _bucket_rows(bucket: Bucket) -> Iterator[Row]:
 
 
 def table_rows(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Row, ...]:
-    """Every change as a :class:`Row`, in :func:`group_configs` order.
+    """Every change as a :class:`Row`, in :func:`group_configs` order over
+    :func:`tree_order`, so configs run as the tree lists them.
 
     Within one config and action, resources sort by address and outputs
     follow by name. Under ``config`` grouping a failed or clean config is a
@@ -511,7 +515,7 @@ def table_rows(configs: Sequence[ConfigPlan], by: GroupBy) -> tuple[Row, ...]:
     """
     rows: list[Row] = []
 
-    for group in group_configs(configs, by):
+    for group in group_configs(tree_order(configs), by):
         if group.failed or group.clean:
             rows.append(
                 Row(

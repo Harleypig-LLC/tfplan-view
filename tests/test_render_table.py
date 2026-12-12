@@ -21,7 +21,7 @@ from tests.test_render_tree import (
 from tfplan_view.model import MASKED, Action, Address, Change, ConfigPlan
 from tfplan_view.render_table import UNICODE_TABLE_GLYPHS, _pieces, render_table
 from tfplan_view.render_tree import render_tree
-from tfplan_view.summary import ACTION_ORDER, GroupBy, printable
+from tfplan_view.summary import ACTION_ORDER, GroupBy, printable, tree_order
 
 TABLE_SNAPSHOTS = SNAPSHOTS / "table"
 
@@ -142,7 +142,7 @@ def test_by_config_rows_run_config_then_action_then_address():
     output = render(every_case("plans"), width=None)
     configs, actions = _column(output, 1), _column(output, 2)
 
-    names = [c.name for c in every_case("plans")]
+    names = [c.name for c in tree_order(every_case("plans"))]
     assert configs == sorted(configs, key=names.index)
 
     order = [a.value for a in ACTION_ORDER]
@@ -428,19 +428,31 @@ def test_a_dot_inside_an_index_never_ends_a_line(width):
 
 @pytest.mark.parametrize("group", ["config", "action"])
 def test_the_table_says_no_change_not_clean(group):
-    # Requirement 3 of #43; the table keeps the order given (no tree_order).
+    # Requirement 3 of #43.
     output = render(every_case("plans"), group=group, width=None)
 
     assert "no change" in output
     assert not re.search(r"\bclean\b", output)
 
 
-def test_the_table_keeps_the_order_given():
-    configs = [ConfigPlan(name="quiet", failed=False), *every_case("plans")[:1]]
-    rows = [line.split("│") for line in render(configs).splitlines()]
+def test_the_table_lists_configs_as_the_tree_does():
+    # #54: changes first in the order given, then the failed and no-change
+    # configs by name, in the rows and the summary line alike. Breaks if
+    # the table keeps the order given.
+    configs = [
+        ConfigPlan(name="z", failed=False),
+        load("modules"),
+        ConfigPlan(name="b_broken", failed=True),
+        ConfigPlan(name="a", failed=False),
+        load("labels"),
+    ]
+    output = render(configs, width=None)
+    rows = [line.split("│") for line in table_lines(output)]
     cells = [row[1].strip() for row in rows if len(row) > 2 and row[1].strip()]
+    names = list(dict.fromkeys(cells[1:]))
 
-    assert cells[:3] == ["CONFIG", "quiet", "empty_unknown"]
+    assert names == ["modules", "labels", "a", "b_broken", "z"]
+    assert summary_text(output).endswith("; 2 no change (a, z)")
 
 
 # --- terminal columns, and what the stream cannot encode -------------------

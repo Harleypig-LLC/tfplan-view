@@ -120,9 +120,30 @@ def test_summary_names_failed_changed_and_clean():
     )
 
     assert summary.line() == (
-        "Summary: 2 failed (broken, also_broken); 1 with changes (+1); "
+        "Summary: 2 failed (also_broken, broken); 1 with changes (+1); "
         "1 no change (quiet)"
     )
+
+
+def test_summary_names_configs_in_tree_order():
+    # #54: the summary lists configs as the tree does. Breaks if it keeps
+    # the order given, which reads "2 no change (z, a)".
+    summary = summarize(
+        [
+            config("z"),
+            config("y_changes", change()),
+            config("b_broken", failed=True),
+            config("a"),
+            config("a_broken", failed=True),
+            config("x_changes", change()),
+        ]
+    )
+
+    assert summary.line() == (
+        "Summary: 2 failed (a_broken, b_broken); "
+        "2 with changes (+2); 2 no change (a, z)"
+    )
+    assert summary.changed == ("y_changes", "x_changes")
 
 
 def test_summary_says_zero_failed_rather_than_nothing():
@@ -427,11 +448,28 @@ def test_failed_and_clean_configs_are_rows_only_by_config():
     by_action = table_rows(configs, "action")
 
     assert [(r.config, r.status) for r in by_config] == [
+        ("c", None),
         ("broken", "failed"),
         ("quiet", "clean"),
-        ("c", None),
     ]
     assert [r.config for r in by_action] == ["c"]
+
+
+def test_rows_by_config_follow_tree_order():
+    # #54: the table lists configs as the tree does. Breaks if the rows
+    # keep the order given.
+    configs = [
+        config("z"),
+        config("y", change()),
+        config("b", failed=True),
+        config("a"),
+        config("x", change()),
+    ]
+
+    rows = table_rows(configs, "config")
+
+    assert [r.config for r in rows] == [c.name for c in tree_order(configs)]
+    assert [r.config for r in rows] == ["y", "x", "a", "b", "z"]
 
 
 def test_rows_carry_flags_changed_attributes_and_outputs():
