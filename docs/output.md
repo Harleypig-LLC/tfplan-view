@@ -168,7 +168,8 @@ m  +5 ~1 -1
   one element, as Terraform pairs a list by index:
   `name = b.example → b.renamed`. Lists whose elements have none of
   those keys, or whose key is masked, show whole elements `(added)` and
-  `(removed)`.
+  `(removed)`; an element holding a masked value whose real value is
+  unchanged is left out, as an equal element is.
 - A delete or a forget shows no values; a move, an import and an `other`
   change show their planned values, as a create does.
 - A masked value is `<masked old data>` on the prior side and

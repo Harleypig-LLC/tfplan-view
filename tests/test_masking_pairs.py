@@ -203,9 +203,10 @@ def test_the_unchanged_paths_use_the_diffs_index():
     assert _one(data).unchanged == (("users", 1, "password"),)
 
 
-def test_an_unpaired_list_records_nothing_unchanged():
-    # Lists the diff cannot pair are compared whole; nothing below them is
-    # paired, so nothing below them may be claimed unchanged.
+def test_an_unkeyed_list_records_an_equal_element_unchanged():
+    # Lists the diff cannot pair by key pair an element only with an equal
+    # one (#51), so an equal masked element is claimed unchanged at the
+    # after side's index. Red if unkeyed lists record nothing, as before.
     data = _update(
         {"l": ["pw-same-0001"]},
         {"l": ["pw-same-0001"]},
@@ -213,7 +214,108 @@ def test_an_unpaired_list_records_nothing_unchanged():
         {"l": [True]},
     )
 
+    assert _one(data).unchanged == (("l", 0),)
+
+
+# --- 2b. an unkeyed list pairs equal elements by real value (#51) ----------
+
+
+def _unkeyed(before, after, marks_before, marks_after):
+    """An update whose `l` holds elements with no label, name or id; `x`
+    changes so the resource is an update whatever `l` does."""
+    return _update(
+        {"l": before, "x": "old"},
+        {"l": after, "x": "new"},
+        {"l": marks_before},
+        {"l": marks_after},
+    )
+
+
+def _pw(*passwords):
+    return [{"user": "u", "password": p} for p in passwords]
+
+
+def _pw_marks(count):
+    return [{"password": True} for _ in range(count)]
+
+
+def _shown(data) -> str:
+    text = _tree(build_config(Plan("c", data)))
+    # A bare `not in` would print the tree, secret and all, on failure.
+    leaked = SECRET in text or OTHER in text
+    assert not leaked, "a secret reached the tree"
+    return text
+
+
+def test_an_unchanged_masked_element_in_an_unkeyed_list_is_left_out():
+    # Red if unkeyed elements are compared only as masked: the before side
+    # reads <masked old data> and the after side <masked new data>, so the
+    # unchanged element shows as one removed and one added.
+    data = _unkeyed(_pw(SECRET), _pw(SECRET), _pw_marks(1), _pw_marks(1))
+    text = _shown(data)
+
+    assert "(removed)" not in text
+    assert "(added)" not in text
+    assert "x = old → new" in text
+
+
+def test_an_unchanged_masked_scalar_element_is_left_out():
+    # Red if a wholly masked element of an unkeyed list is not compared.
+    data = _unkeyed([SECRET], [SECRET], [True], [True])
+    text = _shown(data)
+    assert "(removed)" not in text
+    assert "(added)" not in text
+
+
+def test_a_moved_unchanged_masked_element_is_left_out():
+    # Red if unkeyed elements pair by index: the two swapped places.
+    data = _unkeyed(_pw(SECRET, OTHER), _pw(OTHER, SECRET), _pw_marks(2), _pw_marks(2))
+    text = _shown(data)
+
+    assert "(removed)" not in text
+    assert "(added)" not in text
+
+
+def test_a_changed_masked_element_in_an_unkeyed_list_still_shows():
+    # Red if any masked element is taken as unchanged.
+    data = _unkeyed(_pw(SECRET), _pw(OTHER), _pw_marks(1), _pw_marks(1))
+    text = _shown(data)
+
+    assert "(removed)" in text
+    assert "(added)" in text
     assert _one(data).unchanged == ()
+
+
+def test_equal_masked_elements_pair_one_for_one():
+    # Red if an element is kept whenever any equal element exists on the
+    # other side: two before copies would both pair with one after copy,
+    # and the copy that went would not show.
+    data = _unkeyed(_pw(SECRET, SECRET), _pw(SECRET), _pw_marks(2), _pw_marks(1))
+    text = _shown(data)
+
+    assert text.count("(removed)") == 1
+    assert "(added)" not in text
+
+
+def test_one_kept_and_one_changed_masked_element():
+    # Red if a changed element is paired with the unchanged one's twin.
+    data = _unkeyed(
+        _pw(SECRET, OTHER), _pw(SECRET, "pw-new-000001"), _pw_marks(2), _pw_marks(2)
+    )
+    text = _shown(data)
+
+    assert text.count("(removed)") == 1
+    assert text.count("(added)") == 1
+    leaked = "pw-new-000001" in text
+    assert not leaked, "a secret reached the tree"
+
+
+def test_an_unkeyed_pairing_keeps_no_secret():
+    data = _unkeyed(_pw(SECRET, OTHER), _pw(OTHER, SECRET), _pw_marks(2), _pw_marks(2))
+    dumped = build_config(Plan("c", data)).model_dump_json()
+    leaked = SECRET in dumped or OTHER in dumped
+
+    assert not leaked, "a secret reached the model"
 
 
 # --- 3. all-false marks of another length mask nothing ---------------------
