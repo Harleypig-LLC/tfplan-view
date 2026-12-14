@@ -81,7 +81,7 @@ Each resource address reads as a path into one object: `module.` goes, a
 `for_each` key is an object key and a `count` index a list element, and
 the action sits on the node in parentheses. The tree lists configs with
 changes first, in the order given, then the failed and no-change ones by
-name.
+name; the table and the summary line take the configs in that order too.
 The default view stops a level below each top-level module call and rolls
 the rest up into counts, so a large plan still fits on a screen.
 

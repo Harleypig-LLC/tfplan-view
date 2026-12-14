@@ -352,6 +352,44 @@ def test_an_unkeyed_pairing_keeps_no_secret():
     assert not leaked, "a secret reached the model"
 
 
+# --- 2c. plain duplicates in an unkeyed list pair one for one (#60) ---------
+
+
+def test_a_dropped_plain_duplicate_shows_removed():
+    # Red if a before element is kept whenever an equal after element
+    # exists: both copies match the one after copy, and the removal hides.
+    text = _shown(_unkeyed(["a", "a"], ["a"], [], []))
+
+    assert text.count("(removed)") == 1
+    assert "(added)" not in text
+
+
+def test_an_added_plain_duplicate_shows_added():
+    # Red if an after element is kept whenever an equal before element
+    # exists: the new copy hides.
+    text = _shown(_unkeyed(["a"], ["a", "a"], [], []))
+
+    assert text.count("(added)") == 1
+    assert "(removed)" not in text
+
+
+def test_an_unchanged_list_with_plain_duplicates_shows_nothing():
+    # Red if pairing leaves an equal copy unpaired: an unchanged list would
+    # show a copy removed and another added.
+    text = _shown(_unkeyed(["a", "b", "a"], ["a", "b", "a"], [], []))
+
+    assert "(removed)" not in text
+    assert "(added)" not in text
+
+
+def test_a_moved_plain_duplicate_list_shows_only_the_dropped_copy():
+    # Red if equal elements pair by index rather than by value.
+    text = _shown(_unkeyed(["a", "a", "b"], ["b", "a"], [], []))
+
+    assert text.count("(removed)") == 1
+    assert "(added)" not in text
+
+
 # --- 3. all-false marks of another length mask nothing ---------------------
 
 

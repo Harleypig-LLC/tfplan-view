@@ -1,6 +1,6 @@
 # tfplan-view conventions
 
-**Version:** v1.0.0
+**Version:** v1.0.1
 
 How work is done in this repository. It holds what is specific to
 tfplan-view; anything it does not mention follows ordinary practice for a
@@ -51,7 +51,10 @@ Python project.
 
 ## Checks
 
-Every pull request passes these, in CI and before it is pushed:
+Every pull request passes these, in CI and before it is pushed. Run them
+in an environment synced with the `tui` extra (`poetry sync --extras tui`),
+as CI is: without Textual, pyright reports errors and the interactive-view
+tests are skipped, so a local run would not match CI.
 
 - `poetry run ruff check .` and `poetry run ruff format --check .`
 - `poetry run pyright`
