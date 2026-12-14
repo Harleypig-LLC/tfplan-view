@@ -14,6 +14,7 @@ from tfplan_view.model import (
     Address,
     Change,
     ConfigPlan,
+    ListPairs,
     Masked,
     OutputChange,
     build_config,
@@ -495,6 +496,23 @@ def test_elements_with_no_pairing_key_are_whole():
         "        │   └── v = 1",
         "        └── -  (added)",
         "            └── v = 2",
+    ]
+
+
+def test_an_unkeyed_list_leaves_out_only_the_pairs_the_model_names():
+    # Red if the tree pairs the elements itself rather than reading the
+    # model's pairs (#61): `a` equals `a`, but only `b` is named unchanged.
+    plain = change(
+        action=Action.UPDATE, before={"l": ["a", "b"]}, after={"l": ["a", "b"]}
+    )
+    record = (ListPairs(path=("l",), pairs=((1, 1),)),)
+    lines = tree(plain.model_copy(update={"list_pairs": record}), detailed=True)
+
+    assert lines == [
+        "└── x_thing.this  (update)",
+        "    └── l",
+        "        ├── a  (removed)",
+        "        └── a  (added)",
     ]
 
 

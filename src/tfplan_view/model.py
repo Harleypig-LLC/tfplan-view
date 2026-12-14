@@ -384,6 +384,20 @@ class Address(_Ours):
     full: str
 
 
+class ListPairs(_Ours):
+    """The unchanged elements of one list with no pairing key.
+
+    ``path`` is the list's, in the diff's coordinates; each of ``pairs`` is
+    a before index and the after index of the element it equals in real
+    value, one for one, where nothing in that after element is unknown.
+    Only the indexes are kept: the values were compared while both were in
+    hand.
+    """
+
+    path: tuple[PathStep, ...]
+    pairs: tuple[tuple[int, int], ...]
+
+
 class Change(_Ours):
     """One resource change in one config, with every secret already masked.
 
@@ -400,11 +414,12 @@ class Change(_Ours):
     replace; one through a key the by-value rule masks is cut short before
     that key. ``unchanged`` are the paths masked on both sides whose real
     values are equal, in the diff's coordinates (``after``'s index for a
-    list element paired by :func:`pair_elements`), and each element of a
-    list with no pairing key that holds a mask, has nothing unknown, and
-    equals a ``before`` element of its own (its masked paths are noted
-    too, as for any pair): the one result of comparing them, made while
-    both are in hand, and all that is kept of it.
+    list element paired by :func:`pair_elements`): the one result of
+    comparing them, made while both are in hand, and all that is kept of
+    it. ``list_pairs`` holds, for each list with no pairing key, the
+    element pairs that are unchanged (:class:`ListPairs`); the diff leaves
+    out exactly those. It is None only on a change this module did not
+    build, which has no real values to compare.
 
     ``create_before_destroy`` is set for a replace planned ``+/-``;
     ``forget`` for a replace that forgets the old object instead of
@@ -424,6 +439,7 @@ class Change(_Ours):
     after_unknown: MaskedJson
     replace_paths: tuple[tuple[PathStep, ...], ...] = ()
     unchanged: tuple[tuple[PathStep, ...], ...] = ()
+    list_pairs: tuple[ListPairs, ...] | None = None
     create_before_destroy: bool = False
     forget: bool = False
     importing: bool = False
@@ -437,7 +453,7 @@ class Change(_Ours):
 
 class OutputChange(_Ours):
     """One root output change: the masked ``after``, and ``before`` too for
-    an update."""
+    an update; ``unchanged`` and ``list_pairs`` as for a :class:`Change`."""
 
     config: str
     name: str
@@ -447,6 +463,7 @@ class OutputChange(_Ours):
     after: MaskedJson
     after_unknown: MaskedJson
     unchanged: tuple[tuple[PathStep, ...], ...] = ()
+    list_pairs: tuple[ListPairs, ...] | None = None
     sensitive: bool
 
 
@@ -781,6 +798,7 @@ def _resource_change(
 
     before: Any = None
     unchanged: tuple[tuple[str | int, ...], ...] = ()
+    list_pairs: tuple[ListPairs, ...] = ()
     replace_paths: tuple[tuple[str | int, ...], ...] = ()
 
     if action in (Action.UPDATE, Action.REPLACE):
@@ -797,6 +815,7 @@ def _resource_change(
             other=(change.after, change.after_unknown, after),
         )
         unchanged = tuple(secrets.unchanged)
+        list_pairs = tuple(secrets.list_pairs)
         replace_paths = tuple(
             _replace_path(path, secrets) for path in change.replace_paths or ()
         )
@@ -812,6 +831,7 @@ def _resource_change(
         after_unknown=after_unknown,
         replace_paths=replace_paths,
         unchanged=unchanged,
+        list_pairs=list_pairs,
         create_before_destroy=create_first,
         forget=forget,
         importing=importing,
@@ -884,6 +904,7 @@ def _output_change(
     )
     before: Any = None
     unchanged: tuple[tuple[str | int, ...], ...] = ()
+    list_pairs: tuple[ListPairs, ...] = ()
 
     if action == Action.UPDATE:
         before, _ = secrets.view(
@@ -895,6 +916,7 @@ def _output_change(
             other=(change.after, change.after_unknown, after),
         )
         unchanged = tuple(secrets.unchanged)
+        list_pairs = tuple(secrets.list_pairs)
 
     return OutputChange(
         config=config,
@@ -905,6 +927,7 @@ def _output_change(
         after=after,
         after_unknown=after_unknown,
         unchanged=unchanged,
+        list_pairs=list_pairs,
         sensitive=_any_true(before_marks) or _any_true(after_marks),
     )
 
@@ -1462,6 +1485,7 @@ class _Secrets:
         self._mask = MASKED
         self._quiet = False
         self.unchanged: list[tuple[str | int, ...]] = []
+        self.list_pairs: list[ListPairs] = []
 
     def start(self, config: str) -> None:
         """Begin masking ``config``: its notes start empty."""
@@ -1646,9 +1670,12 @@ class _Secrets:
         the before side: a key both sides hold takes one name, and
         :attr:`unchanged` collects each path masked on both sides whose two
         values are equal, in the diff's coordinates (after's index for a
-        list element paired as :func:`pair_elements` pairs it).
+        list element paired as :func:`pair_elements` pairs it), and
+        :attr:`list_pairs` the unchanged pairs of each list with no
+        pairing key.
         """
         self.unchanged = []
+        self.list_pairs = []
         self._item, self._attributes, self._side = item, attributes, side
         self._mask = MASKED_OLD if side == "before" else MASKED
         top = None if other is None else _OtherSide(other[0], other[1], other[2], ())
@@ -1803,9 +1830,9 @@ class _Secrets:
         The before side's masked elements are drafted quietly for it, with
         no note and no comparison, then built for real against their pairs.
         A list the diff cannot pair by key is paired by :func:`_equal_pairs`
-        instead, and each paired after element holding a mask is noted
-        unchanged: the diff shows such a list's elements whole, and leaves
-        out a pair this notes.
+        instead, and its :func:`unchanged_pairs` are recorded in
+        :attr:`list_pairs`: the diff shows such a list's elements whole,
+        and leaves out exactly the pairs recorded.
         """
         if other is None or not isinstance(other.masked, list) or not values:
             return {}
@@ -1823,19 +1850,10 @@ class _Secrets:
             return pairs
 
         pairs = _equal_pairs(values, other.value)
-        unknowns = other.unknown if isinstance(other.unknown, list) else []
+        kept = unchanged_pairs(values, other.value, other.unknown)
 
-        for j in pairs.values():
-            shown = other.masked[j]
-
-            # An element with a part still unknown changes, whatever its
-            # known parts say. A wholly masked element is noted by _compare
-            # as it is walked.
-            if j < len(unknowns) and _any_true(unknowns[j]):
-                continue
-
-            if not isinstance(shown, Masked) and _holds_mask(shown):
-                self.unchanged.append((*other.path, j))
+        if kept:
+            self.list_pairs.append(ListPairs(path=other.path, pairs=kept))
 
         return pairs
 
@@ -2000,8 +2018,28 @@ def _equal_pairs(before: list[Any], after: list[Any]) -> dict[int, int]:
     return pairs
 
 
-def _holds_mask(value: Any) -> bool:
-    return any(isinstance(leaf, Masked) for leaf in _leaves(value))
+def unchanged_pairs(
+    before: list[Any], after: list[Any], unknown: Any
+) -> tuple[tuple[int, int], ...]:
+    """The unchanged element pairs of two lists with no pairing key: each
+    before index and the after index of the element it equals, as
+    :func:`_equal_pairs` pairs them, where nothing in that after element is
+    ``unknown`` until apply. Only the indexes leave.
+
+    The one rule for keeping an element of such a list out of the diff. The
+    model calls it on the real values and records the result in
+    :class:`ListPairs`; the diff calls it on the masked values only for a
+    change the model did not build.
+    """
+    unknowns = unknown if isinstance(unknown, list) else []
+
+    # An element with a part still unknown changes, whatever its known
+    # parts say.
+    return tuple(
+        (i, j)
+        for i, j in _equal_pairs(before, after).items()
+        if not (j < len(unknowns) and _any_true(unknowns[j]))
+    )
 
 
 def _json_text(value: Any) -> str:
