@@ -12,6 +12,7 @@ from tfplan_view.model import (
     MASK_NEW,
     MASK_OLD,
     ConfigPlan,
+    ListPairs,
     build_config,
     build_configs,
 )
@@ -388,6 +389,51 @@ def test_a_moved_plain_duplicate_list_shows_only_the_dropped_copy():
 
     assert text.count("(removed)") == 1
     assert "(added)" not in text
+
+
+# --- 2d. the model's pairing is the tree's (#61) ---------------------------
+
+
+def test_the_model_records_each_unchanged_pair_by_index():
+    # Red if the model leaves the tree to work out the pairs: no record.
+    data = _unkeyed(_pw(SECRET, OTHER), _pw(OTHER, SECRET), _pw_marks(2), _pw_marks(2))
+
+    assert _one(data).list_pairs == (ListPairs(path=("l",), pairs=((0, 1), (1, 0))),)
+
+
+@pytest.mark.parametrize(("old", "new"), [(1, True), (0, False), (1, 1.0)])
+def test_a_plain_element_pairs_only_with_one_of_its_own_type(old, new):
+    # Red if plain elements pair by ==, where 1 == true and 1 == 1.0: the
+    # swap would show nothing.
+    text = _shown(_unkeyed([old], [new], [], []))
+
+    assert text.count("(removed)") == 1
+    assert text.count("(added)") == 1
+
+
+def test_an_equal_plain_element_with_an_unknown_part_still_shows():
+    # Red if a plain element pairs by its known parts alone: `b` becomes
+    # known after apply, so the element changes.
+    data = _unkeyed([{"a": "x"}], [{"a": "x"}], [], [])
+    data["resource_changes"][0]["change"]["after_unknown"] = {"l": [{"b": True}]}
+    text = _shown(data)
+
+    assert "(known after apply)" in text
+    assert text.count("(removed)") == 1
+    assert _one(data).list_pairs == ()
+
+
+def test_a_list_pairing_record_keeps_no_secret():
+    # Red if the record carries a value rather than indexes.
+    data = _unkeyed(_pw(SECRET, OTHER), _pw(OTHER, SECRET), _pw_marks(2), _pw_marks(2))
+    records = _one(data).list_pairs
+    assert records is not None and len(records) == 1
+    record = records[0]
+    dumped = record.model_dump_json()
+    leaked = SECRET in dumped or OTHER in dumped
+
+    assert not leaked, "a secret reached the pairing record"
+    assert all(isinstance(n, int) for pair in record.pairs for n in pair)
 
 
 # --- 3. all-false marks of another length mask nothing ---------------------

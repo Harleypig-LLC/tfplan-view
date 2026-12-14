@@ -31,9 +31,11 @@ from typing import Any, Literal
 from tfplan_view.model import (
     Action,
     Change,
+    ListPairs,
     Masked,
     OutputChange,
     pair_elements,
+    unchanged_pairs,
 )
 from tfplan_view.summary import ACTION_ORDER, printable, quoted
 
@@ -453,28 +455,6 @@ def planned_nodes(after: Any, after_unknown: Any, named: bool = False) -> list[N
 # --- differences -----------------------------------------------------------
 
 
-def _same_unmasked(old: Any, new: Any) -> bool:
-    """Whether two masked values read the same with every marker taken as
-    the same marker: the prior side's ``<masked old data>`` and the planned
-    side's ``<masked new data>`` hide what the model compared. Leaves
-    compare by type as well, as the model's JSON comparison does, so
-    ``true`` is not ``1`` and ``1`` is not ``1.0``."""
-    if isinstance(old, Masked) or isinstance(new, Masked):
-        return isinstance(old, Masked) and isinstance(new, Masked)
-
-    if isinstance(old, dict) and isinstance(new, dict):
-        return old.keys() == new.keys() and all(
-            _same_unmasked(old[k], new[k]) for k in old
-        )
-
-    if isinstance(old, list) and isinstance(new, list):
-        return len(old) == len(new) and all(
-            _same_unmasked(a, b) for a, b in zip(old, new, strict=True)
-        )
-
-    return type(old) is type(new) and old == new
-
-
 class _Diff:
     """The differences between a masked ``before`` and ``after``."""
 
@@ -483,11 +463,19 @@ class _Diff:
         forced: Iterable[tuple[str | int, ...]],
         arrow: str,
         unchanged: Iterable[tuple[str | int, ...]] = (),
+        list_pairs: Iterable[ListPairs] | None = None,
     ) -> None:
         self.forced = set(forced)
         self.arrow = arrow
         # In the diff's coordinates: after's index for a paired element.
         self.unchanged = set(unchanged)
+        # None where the change was built without the model, which leaves
+        # only the masked values to compare.
+        self.list_pairs = (
+            None
+            if list_pairs is None
+            else {record.path: record.pairs for record in list_pairs}
+        )
 
     def _tag(self, path: tuple[str | int, ...], *note: str) -> tuple[str, ...]:
         if path in self.forced:
@@ -594,26 +582,24 @@ class _Diff:
         children: list[Node] = []
 
         if pairing is None:
-            kept_before, kept_after = self._kept(before, after, path)
+            # The pairs the one rule leaves out: as the model recorded them
+            # from the real values, or, for a change built without it, as
+            # found among the masked values. Every other element shows whole.
+            if self.list_pairs is None:
+                kept = unchanged_pairs(before, after, unknown)
 
-            # Equal elements pair one for one, so a dropped or added copy
-            # of a duplicate shows.
-            for i, old in enumerate(before):
-                if i in kept_before:
-                    continue
+            else:
+                kept = self.list_pairs.get(path, ())
 
-                for j, new in enumerate(after):
-                    if j not in kept_after and old == new:
-                        kept_before.add(i)
-                        kept_after.add(j)
-                        break
+            kept_before = {i for i, _ in kept}
+            kept_after = {j for _, j in kept}
 
             for i, item in enumerate(before):
                 if i not in kept_before:
                     children += self._whole(item, None, "removed", (*path, i))
 
             for i, item in enumerate(after):
-                if u(i) is True or i not in kept_after:
+                if i not in kept_after:
                     children += self._whole(item, u(i), "added", (*path, i))
 
         else:
@@ -649,31 +635,6 @@ class _Diff:
                 ELEMENT if key is None else key, note=self._tag(path), children=children
             )
         ]
-
-    def _kept(
-        self, before: list[Any], after: list[Any], path: tuple[str | int, ...]
-    ) -> tuple[set[int], set[int]]:
-        """The elements of an unkeyed list left out as unchanged under masks.
-
-        The model notes each after element it found equal in real value to
-        a before element of its own. Each is kept with the first unkept
-        before element that reads the same once masks are set aside, one
-        for one; one with no such element still shows.
-        """
-        kept_before: set[int] = set()
-        kept_after: set[int] = set()
-
-        for j, new in enumerate(after):
-            if (*path, j) not in self.unchanged:
-                continue
-
-            for i, old in enumerate(before):
-                if i not in kept_before and _same_unmasked(old, new):
-                    kept_before.add(i)
-                    kept_after.add(j)
-                    break
-
-        return kept_before, kept_after
 
     def _whole(
         self, item: Any, unknown: Any, how: str, path: tuple[str | int, ...]
@@ -737,15 +698,19 @@ def difference_nodes(
     arrow: str = ARROW,
     unchanged: Iterable[tuple[str | int, ...]] = (),
     named: bool = False,
+    list_pairs: Iterable[ListPairs] | None = None,
 ) -> list[Node]:
     """An update's or replace's differences, one node per attribute.
 
     A value masked on both sides shows its old marker going to its new
     one, unless its path is in ``unchanged``: the model compared the two
-    real values and found them equal. ``named`` leaves out the ``label``
-    the node above already shows.
+    real values and found them equal. A list with no pairing key leaves
+    out the element pairs ``list_pairs`` names unchanged, and shows every
+    other element whole; with ``list_pairs`` None, the pairs
+    :func:`unchanged_pairs` finds among the masked values. ``named`` leaves
+    out the ``label`` the node above already shows.
     """
-    diff = _Diff(forced, arrow, unchanged)
+    diff = _Diff(forced, arrow, unchanged, list_pairs)
 
     if not isinstance(before, dict) or not isinstance(after, dict):
         return diff.nodes(None, before, after, unknown, ())
@@ -778,6 +743,7 @@ def _detail(item: Change | OutputChange, arrow: str, named: bool = False) -> lis
             arrow,
             item.unchanged,
             named,
+            item.list_pairs,
         )
 
     if item.action in (Action.DELETE, Action.FORGET):
