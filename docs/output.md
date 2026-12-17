@@ -46,14 +46,13 @@ its addresses make:
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
   path `hosts` → `b.example` → `boot_disk`.
-- **A `for_each` key is an object key**, shown bare, as `b.example`. It
-  keeps its quotes only where bare it would read as something else: a key
-  that is exactly `-`, one starting `<masked`, one that is
-  `(known after apply)`, one with leading or trailing whitespace, and an
-  empty one. A masked
-  key is bare (`<masked new data>#1`). **A `count` index is an array
-  element**, drawn `-`, as in YAML. The table's `ADDRESS` column keeps
-  Terraform's own syntax, `module.hosts["b.example"]`.
+- **A `for_each` key is an object key**, shown bare, as `b.example`. It keeps
+  its quotes only where bare it would read as something else: a key that is
+  exactly `-`, one starting `<masked`, one that is `(known after apply)`, one
+  with leading or trailing whitespace, and an empty one. A masked key is bare
+  (`<masked new data>#1`). **A `count` index is an array element**, drawn `-`,
+  as in YAML. The table's `ADDRESS` column keeps Terraform's own syntax,
+  `module.hosts["b.example"]`.
 - **A resource's `type.name` goes when it is the only changed resource in
   its module instance**; its name only named the object it is in. Where
   the instance holds more than one, each keeps its name, qualified by type
