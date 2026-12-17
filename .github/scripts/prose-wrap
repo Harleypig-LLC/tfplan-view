@@ -8,6 +8,10 @@ YAML front matter, table rows, reference-link definitions, headings, and
 a line that is one word after its indent and any quote or list marker (an
 unbreakable URL, say), since wrapping cannot shorten those. Exits 1 and
 prints FILE:LINE: width for each line over, 0 when there are none.
+
+This repository's own checker, written for it in #27 - Markdown hygiene.
+It is not a copy of another project's script and tracks none, so a change
+here is made here.
 """
 
 import re
