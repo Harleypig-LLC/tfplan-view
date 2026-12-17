@@ -22,6 +22,11 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-24.04
+    # The slowest job measured in December 2026 took 101 seconds, so ten
+    # minutes is several times that, and far short of the 360-minute
+    # default a hung job would otherwise run to. Steps that fetch over the
+    # network get five minutes each of their own.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +43,7 @@ jobs:
       # the poetry executable goes on PATH, so the venv's python does not
       # shadow the ones setup-python installed.
       - name: Install Poetry
+        timeout-minutes: 5
         run: |
           python3.14 -m venv "$RUNNER_TEMP/poetry"
           "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --no-deps \
@@ -47,15 +53,33 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # Downloads only, keyed on the lock file; the venvs are rebuilt by
-      # `poetry sync` every run, so a stale one can never be reused.
-      - name: Cache Poetry downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # `poetry sync` every run, so a stale one can never be reused. Every
+      # run restores; only a push to main saves (the last step), so pull
+      # requests do not fill the cache with entries nothing else can read.
+      - name: Restore Poetry downloads
+        id: cache
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/pypoetry/cache
             ~/.cache/pypoetry/artifacts
           key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
           restore-keys: poetry-${{ runner.os }}-
+
+      - name: Report the cache result
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+          MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          if [[ $HIT == true ]]; then
+            result="hit (\`$MATCHED\`)"
+          elif [[ -n $MATCHED ]]; then
+            result="partial hit (\`$MATCHED\`)"
+          else
+            result="miss"
+          fi
+          echo "Poetry download cache: $result" >> "$GITHUB_STEP_SUMMARY"
 
       # Fails when poetry.lock is out of step with pyproject.toml.
       - name: Check the lock file
@@ -73,6 +97,7 @@ jobs:
 
       # The same pins as the markdownlint hook in .pre-commit-config.yaml.
       - name: Lint Markdown (markdownlint, prose wrap)
+        timeout-minutes: 5
         run: |
           mapfile -t docs < <(git ls-files '*.md')
           docker run --rm --network=none -v "$PWD:/workdir:ro" -w /workdir \
@@ -108,3 +133,17 @@ jobs:
             echo "::error::the test run left $leftover in TMPDIR"
             exit 1
           fi
+
+      # Saved under the restore step's exact key, and only when that key
+      # missed: an exact hit has nothing new to store.
+      - name: Save Poetry downloads
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pypoetry/cache
+            ~/.cache/pypoetry/artifacts
+          key: ${{ steps.cache.outputs.cache-primary-key }}
