@@ -94,8 +94,8 @@ class TextualMissing(RuntimeError):
 class Node(BaseModel):
     """One tree node: a label made of styled segments, and its children.
 
-    ``outputs`` marks an ``outputs`` branch, shown only while output
-    changes are (``--outputs``, or the ``o`` key).
+    ``outputs`` marks an ``output changes`` branch, shown only while
+    output changes are (``--outputs``, or the ``o`` key), its label dimmed.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -109,7 +109,8 @@ class Node(BaseModel):
         return "".join(text for text, _ in self.label)
 
     def shown(self, outputs: bool) -> tuple[Node, ...]:
-        """The children shown, with or without the ``outputs`` branch."""
+        """The children shown, with or without the ``output changes``
+        branch."""
         return tuple(c for c in self.children if outputs or not c.outputs)
 
 
@@ -146,7 +147,7 @@ def _from_tree(node: ot.Node, outputs: bool = False) -> Node:
     tree labels it: its text, then its tags and notes in parentheses."""
     tags = [(t, ACTION_STYLES[a] if a else None) for t, a in ot.tag_runs(node.tags)]
     note = ot.note_text(node.note)
-    label = [(node.label, None)] if node.label else []
+    label = [(node.label, "dim" if outputs else None)] if node.label else []
 
     return Node(
         label=_joined(label, tags, [(note, None)] if note else []),
@@ -389,8 +390,8 @@ def make_app(
             self.fill(event.node)
 
         def show_outputs(self, shown: bool) -> None:
-            """Add or remove every ``outputs`` branch, in place, so the
-            rest of the tree keeps its folds."""
+            """Add or remove every ``output changes`` branch, in place, so
+            the rest of the tree keeps its folds."""
             self.outputs = shown
             self._outputs(self.root)
 

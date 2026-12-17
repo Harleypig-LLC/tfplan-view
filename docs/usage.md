@@ -29,7 +29,7 @@ off on a terminal too, and `--width N` wraps to `N` columns whether or not
 stdout is a terminal. Output cut short by its reader (`| head`) ends quietly,
 exit 0.
 
-`--outputs` shows output changes in the tree, under an `outputs` node.
+`--outputs` shows output changes in the tree, under a node of that name.
 Without it the tree leaves them out, and counts them: the config line and
 the summary line carry `outputs=N` either way, so a config whose only
 change is an output reads `outputs=1`, never `no change`. The table

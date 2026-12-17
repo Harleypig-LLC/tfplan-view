@@ -83,14 +83,22 @@ def output_only() -> ConfigPlan:
     return ConfigPlan(name="only_outputs", failed=False, outputs=(output,))
 
 
+# A line of connectors alone: the printed tree's spacer above the output
+# changes, which the interactive tree does not draw.
+SPACER = re.compile(r"^[│ ]+$")
+
+
 def printed(configs, group, outputs=True) -> list[str]:
-    """The printed tree's lines with ``--detailed``, glyphs stripped."""
+    """The printed tree's lines with ``--detailed``, glyphs and spacer lines
+    stripped."""
     text = render_tree(
         configs, group=group, detailed=True, color=False, outputs=outputs, width=None
     )
     tree, _, _ = text.rpartition("\n\nSummary: ")
 
-    return [GLYPHS.sub("", line) for line in tree.splitlines()]
+    return [
+        GLYPHS.sub("", line) for line in tree.splitlines() if not SPACER.match(line)
+    ]
 
 
 # --- the outline: no Textual needed ----------------------------------------
@@ -126,9 +134,56 @@ def test_outline_marks_only_the_outputs_branch():
     ordinary = load_config(Source("o", FIXTURES / "ordinary.json"))
     (node,) = tui.outline([ordinary], group="config")
 
-    assert [c.plain for c in node.children if c.outputs] == ["outputs"]
+    assert [c.plain for c in node.children if c.outputs] == ["output changes"]
     assert node.children[-1].outputs
     assert not any(c.outputs for c in node.shown(False))
+
+
+# --- output changes set apart (#66) ----------------------------------------
+
+OUTPUT_CHANGES = "output changes"
+
+
+def sensitive() -> ConfigPlan:
+    return load_config(Source("s", FIXTURES / "sensitive.json"))
+
+
+def module_named_outputs() -> ConfigPlan:
+    """``ordinary`` with its module call ``modules`` renamed ``outputs``."""
+    plan = load_config(Source("x", FIXTURES / "ordinary.json"))
+
+    def renamed(change: Change) -> Change:
+        module = tuple(
+            ("outputs" if name == "modules" else name, key)
+            for name, key in change.address.module
+        )
+        address = change.address.model_copy(update={"module": module})
+
+        return change.model_copy(update={"address": address})
+
+    return plan.model_copy(update={"changes": tuple(map(renamed, plan.changes))})
+
+
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_outline_dims_the_output_changes_label_only(group):
+    # Red if the branch keeps the plain style, or the old label.
+    nodes = list(tui.walk(tui.outline([sensitive()], group=group), True))
+    branches = [n for n in nodes if n.outputs]
+    resources = [n for n in nodes if n.plain.startswith("terraform_data.")]
+
+    assert [n.label for n in branches] == [((OUTPUT_CHANGES, "dim"),)]
+    assert len(resources) == 5
+    assert all(n.label[0][1] is None for n in resources)
+
+
+def test_outline_tells_a_module_called_outputs_from_the_output_changes():
+    (node,) = tui.outline([module_named_outputs()], group="config")
+
+    assert [(c.plain, c.outputs) for c in node.children] == [
+        ("outputs", False),
+        ("terraform_data.copy  (create)", False),
+        (OUTPUT_CHANGES, True),
+    ]
 
 
 def test_outline_lists_changed_configs_first_then_the_rest_by_name():
@@ -489,8 +544,8 @@ def test_o_toggles_the_outputs_and_keeps_the_folds():
 
     hidden, shown, modules_open, again = run(app, steps)
 
-    assert "outputs" not in hidden
-    assert shown == [*hidden, "outputs"]
+    assert "output changes" not in hidden
+    assert shown == [*hidden, "output changes"]
     assert modules_open
     assert again == hidden
 
@@ -505,7 +560,7 @@ def test_outputs_flag_starts_with_outputs_shown():
         await pilot.pause()
         return [n.label.plain for n in node.children]
 
-    assert run(app, steps)[-1] == "outputs"
+    assert run(app, steps)[-1] == "output changes"
 
 
 @needs_textual
@@ -524,7 +579,99 @@ def test_a_config_changing_only_outputs_opens_once_they_are_shown():
 
     assert not closed
     assert opens
-    assert below == ["outputs"]
+    assert below == ["output changes"]
+
+
+def children_of(app, prefix):
+    return [n.label.plain for n in find(app, prefix).children]
+
+
+@needs_textual
+def test_output_changes_open_closed_and_dim_as_the_last_child():
+    app = tui.make_app([sensitive()], group="config", outputs=True)
+
+    async def steps(pilot):
+        find(app, "s ").expand()
+        await pilot.pause()
+        branch = find(app, OUTPUT_CHANGES)
+        closed = branch is find(app, "s ").children[-1], branch.is_expanded
+        styles = {str(span.style) for span in branch.label.spans}
+        lines = screen_lines(app.current_tree)
+        branch.expand()
+        await pilot.pause()
+        return closed, styles, lines, children_of(app, OUTPUT_CHANGES)
+
+    (last, expanded), styles, lines, below = run(app, steps)
+
+    assert last
+    assert not expanded
+    assert styles == {"dim"}
+    assert lines[6].endswith(f"{tui.CLOSED_MARK}{OUTPUT_CHANGES}")
+    assert below == ["secret_out = <masked old data> → <masked new data>  (update)"]
+
+
+@needs_textual
+def test_o_adds_the_output_changes_closed_and_keeps_the_cursor():
+    # Red if o rebuilds the config's children, or adds the branch open.
+    app = tui.make_app([sensitive()], group="config")
+
+    async def steps(pilot):
+        find(app, "s ").expand()
+        await pilot.pause()
+        hidden = children_of(app, "s ")
+        cursor = find(app, "terraform_data.in_map")
+        app.current_tree.move_cursor(cursor)
+        await pilot.pause()
+        await pilot.press("o")
+        shown = children_of(app, "s ")
+        state = (
+            find(app, OUTPUT_CHANGES).is_expanded,
+            app.current_tree.cursor_node is cursor,
+            find(app, "s ").is_expanded,
+        )
+        await pilot.press("o")
+        return hidden, shown, state, children_of(app, "s ")
+
+    hidden, shown, (branch_open, same_cursor, s_open), again = run(app, steps)
+
+    assert OUTPUT_CHANGES not in hidden
+    assert shown == [*hidden, OUTPUT_CHANGES]
+    assert not branch_open
+    assert same_cursor
+    assert s_open
+    assert again == hidden
+
+
+@needs_textual
+def test_o_removes_the_output_changes_not_a_module_called_outputs():
+    app = tui.make_app([module_named_outputs()], group="config", outputs=True)
+
+    async def steps(pilot):
+        find(app, "x ").expand()
+        await pilot.pause()
+        shown = children_of(app, "x ")
+        await pilot.press("o")
+        return shown, children_of(app, "x ")
+
+    shown, hidden = run(app, steps)
+
+    assert shown == ["outputs", "terraform_data.copy  (create)", OUTPUT_CHANGES]
+    assert hidden == ["outputs", "terraform_data.copy  (create)"]
+
+
+@needs_textual
+def test_the_output_changes_label_carries_without_colour(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    app = tui.make_app([sensitive()], group="config", outputs=True)
+
+    async def steps(pilot):
+        find(app, "s ").expand()
+        await pilot.pause()
+        return screen_lines(app.current_tree)
+
+    lines = run(app, steps)
+
+    assert lines[6].endswith(f"{tui.CLOSED_MARK}{OUTPUT_CHANGES}")
 
 
 @needs_textual

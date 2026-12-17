@@ -9,7 +9,8 @@ create  +18 outputs=5
 │   ├── terraform_data.created
 │   │   └── input
 │   │       └── known = visible
-│   └── outputs
+│   │
+│   └── output changes
 │       ├── empty_out
 │       └── unknown_out
 ├── every_action  +1
@@ -62,7 +63,8 @@ create  +18 outputs=5
 │   │   └── input
 │   │       ├── plain = terraform_data-modules-example
 │   │       └── url = <masked new data>
-│   └── outputs
+│   │
+│   └── output changes
 │       ├── hosts
 │       │   ├── a.example = a.example
 │       │   └── b.example = b.example
@@ -97,7 +99,8 @@ create  +18 outputs=5
     │       └── sizes
     │           ├── g6-standard-2
     │           └── g6-nanode-1
-    └── outputs
+    │
+    └── output changes
         └── server_configs = <masked new data>
 update  ~15 outputs=1
 ├── empty_unknown  ~2
@@ -195,7 +198,8 @@ update  ~15 outputs=1
     ├── terraform_data.top
     │   ├── input = <masked old data> → <masked new data>
     │   └── output = <masked old data> → (known after apply)
-    └── outputs
+    │
+    └── output changes
         └── secret_out = <masked old data> → <masked new data>
 replace  -/+4
 ├── every_action  -/+3

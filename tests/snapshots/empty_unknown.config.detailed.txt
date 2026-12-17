@@ -15,7 +15,8 @@ empty_unknown  +3 ~2 outputs=2
 │   ├── input
 │   │   └── known = v1 → v2
 │   └── output = (known after apply)  (was set)
-└── outputs
+│
+└── output changes
     ├── empty_out  (create)
     └── unknown_out  (create)
 

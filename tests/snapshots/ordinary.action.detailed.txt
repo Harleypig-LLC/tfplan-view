@@ -13,7 +13,8 @@ create  +3 outputs=2
     │   └── input
     │       ├── plain = terraform_data-modules-example
     │       └── url = <masked new data>
-    └── outputs
+    │
+    └── output changes
         ├── hosts
         │   ├── a.example = a.example
         │   └── b.example = b.example

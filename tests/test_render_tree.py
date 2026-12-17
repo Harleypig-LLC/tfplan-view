@@ -143,8 +143,11 @@ OUTPUT_CASES = [
 
 
 def outputs_nodes(text: str) -> list[str]:
-    """Lines that open an ``outputs`` node, under either set of glyphs."""
-    return [ln for ln in text.splitlines() if re.search(r"(── |-- )outputs$", ln)]
+    """Lines that open an ``output changes`` node, under either set of
+    glyphs."""
+    return [
+        ln for ln in text.splitlines() if re.search(r"(── |-- )output changes$", ln)
+    ]
 
 
 def test_the_cases_that_change_an_output_are_found():
@@ -235,6 +238,291 @@ def test_a_plan_changing_only_an_output_under_action_grouping(detailed):
         "\n"
         "Summary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
     )
+
+
+# --- output changes set apart from the resource changes (#66) --------------
+
+
+def named(case: str, name: str) -> ConfigPlan:
+    return load(case).model_copy(update={"name": name})
+
+
+def no_output_changes() -> ConfigPlan:
+    plan = named("sensitive", "x").model_copy(update={"outputs": ()})
+
+    assert plan.changes and not plan.outputs
+
+    return plan
+
+
+def module_named_outputs() -> ConfigPlan:
+    """``ordinary`` with its module call ``modules`` renamed ``outputs``."""
+    plan = named("ordinary", "x")
+
+    def renamed(change: Change) -> Change:
+        module = tuple(
+            ("outputs" if name == "modules" else name, key)
+            for name, key in change.address.module
+        )
+        address = change.address.model_copy(update={"module": module})
+
+        return change.model_copy(update={"address": address})
+
+    changes = tuple(renamed(c) for c in plan.changes)
+
+    assert any(c.address.module[:1] == (("outputs", "a.example"),) for c in changes)
+
+    return plan.model_copy(update={"changes": changes})
+
+
+SENSITIVE_OUTPUTS = """\
+s  +1 ~3 -1 outputs=1
+├── terraform_data.created  (create)
+├── terraform_data.destroyed  (delete)
+├── terraform_data.in_list  (update)
+├── terraform_data.in_map  (update)
+├── terraform_data.top  (update)
+│
+└── output changes
+    └── secret_out  (update)
+
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 no change
+"""
+
+SENSITIVE_OUTPUTS_ASCII = """\
+s  +1 ~3 -1 outputs=1
+|-- terraform_data.created  (create)
+|-- terraform_data.destroyed  (delete)
+|-- terraform_data.in_list  (update)
+|-- terraform_data.in_map  (update)
+|-- terraform_data.top  (update)
+|
+`-- output changes
+    `-- secret_out  (update)
+
+Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 no change
+"""
+
+
+def test_output_changes_are_set_apart_below_the_resources():
+    # Red with the old label, or without the spacer line.
+    output = render([named("sensitive", "s")])
+
+    assert output == SENSITIVE_OUTPUTS
+    assert output.splitlines()[6] == "│"
+    assert output.splitlines()[7] == "└── output changes"
+
+
+def test_output_changes_are_set_apart_in_ascii():
+    output = render([named("sensitive", "s")], ascii=True)
+
+    assert output == SENSITIVE_OUTPUTS_ASCII
+    assert output.splitlines()[6] == "|"
+
+
+def test_output_changes_are_set_apart_under_action_grouping():
+    # The spacer carries the config level's prefix, so only the inner
+    # column shows the gap.
+    output = render([named("sensitive", "s"), named("ordinary", "o")], "action")
+
+    assert output == (
+        "create  +4 outputs=2\n"
+        "├── s  +1\n"
+        "│   └── terraform_data.created\n"
+        "└── o  +3 outputs=2\n"
+        "    ├── modules\n"
+        "    │   ├── a.example\n"
+        "    │   └── b.example\n"
+        "    ├── terraform_data.copy\n"
+        "    │\n"
+        "    └── output changes\n"
+        "        ├── hosts\n"
+        "        └── modules\n"
+        "update  ~3 outputs=1\n"
+        "└── s  ~3 outputs=1\n"
+        "    ├── terraform_data.in_list\n"
+        "    ├── terraform_data.in_map\n"
+        "    ├── terraform_data.top\n"
+        "    │\n"
+        "    └── output changes\n"
+        "        └── secret_out\n"
+        "delete  -1\n"
+        "└── s  -1\n"
+        "    └── terraform_data.destroyed\n"
+        "\n"
+        "Summary: 0 failed; 2 with changes (+4 ~3 -1 outputs=3); 0 no change\n"
+    )
+
+
+def is_spacer(line: str) -> bool:
+    """A line of connectors alone, under either set of glyphs."""
+    return bool(line.strip()) and not line.strip(" │|")
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_output_changes_alone_get_no_spacer(group):
+    # Red if the spacer is drawn with nothing above it to set apart.
+    output = render([only_an_output()], group)
+    lines = output.splitlines()
+
+    assert not [line for line in lines if is_spacer(line)]
+
+    if group == "config":
+        assert output == (
+            "s  outputs=1\n"
+            "└── output changes\n"
+            "    └── secret_out  (update)\n"
+            "\n"
+            "Summary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
+        )
+
+    else:
+        assert lines[2] == "    └── output changes"
+
+
+def test_a_module_called_outputs_is_not_the_output_changes():
+    # Red if the branch is still labelled as a module call can be.
+    output = render([module_named_outputs()])
+
+    assert output == (
+        "x  +3 outputs=2\n"
+        "├── outputs\n"
+        "│   ├── a.example  (create)\n"
+        "│   └── b.example  (create)\n"
+        "├── terraform_data.copy  (create)\n"
+        "│\n"
+        "└── output changes\n"
+        "    ├── hosts  (create)\n"
+        "    └── modules  (create)\n"
+        "\n"
+        "Summary: 0 failed; 1 with changes (+3 outputs=2); 0 no change\n"
+    )
+
+
+def key_named_output_changes() -> ConfigPlan:
+    """``ordinary`` with its module key ``a.example`` renamed ``output
+    changes``, the outputs branch's own label."""
+    plan = named("ordinary", "o")
+
+    def renamed(change: Change) -> Change:
+        module = tuple(
+            (name, "output changes" if key == "a.example" else key)
+            for name, key in change.address.module
+        )
+        address = change.address.model_copy(update={"module": module})
+
+        return change.model_copy(update={"address": address})
+
+    return plan.model_copy(update={"changes": tuple(map(renamed, plan.changes))})
+
+
+KEY_NAMED_OUTPUT_CHANGES = {
+    "config": (
+        "o  +3 outputs=2\n"
+        "├── modules\n"
+        "│   ├── b.example  (create)\n"
+        "│   └── output changes  (create)\n"
+        "├── terraform_data.copy  (create)\n"
+        "│\n"
+        "└── output changes\n"
+        "    ├── hosts  (create)\n"
+        "    └── modules  (create)\n"
+    ),
+    "action": (
+        "create  +3 outputs=2\n"
+        "└── o  +3 outputs=2\n"
+        "    ├── modules\n"
+        "    │   ├── b.example\n"
+        "    │   └── output changes\n"
+        "    ├── terraform_data.copy\n"
+        "    │\n"
+        "    └── output changes\n"
+        "        ├── hosts\n"
+        "        └── modules\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_key_labelled_output_changes_is_not_the_outputs_branch(group):
+    # The branch is known by where it came from: red if it is found by its
+    # label, which spaces and dims the key as well.
+    output = render([key_named_output_changes()], group)
+
+    assert output.split("\n\n")[0] + "\n" == KEY_NAMED_OUTPUT_CHANGES[group]
+
+
+def test_a_key_labelled_output_changes_is_not_dimmed():
+    lines = render([key_named_output_changes()], color=True).splitlines()
+    key = lines.index("│   └── output changes  (\x1b[32mcreate\x1b[0m)")
+
+    assert lines[key - 1] == "│   ├── b.example  (\x1b[32mcreate\x1b[0m)"
+    branch = lines.index("└── \x1b[2moutput changes\x1b[0m")
+
+    assert lines[branch - 1] == "│"
+    assert sum("\x1b[2m" in line for line in lines) == 1
+
+
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+@pytest.mark.parametrize("group", GROUPS)
+def test_no_output_changes_draw_no_spacer_and_no_branch(group, detailed):
+    plan = no_output_changes()
+    shown = render([plan], group, detailed, outputs=True)
+
+    assert shown == render([plan], group, detailed, outputs=False)
+
+    if group == "config" and not detailed:
+        assert shown == (
+            "x  +1 ~3 -1\n"
+            "├── terraform_data.created  (create)\n"
+            "├── terraform_data.destroyed  (delete)\n"
+            "├── terraform_data.in_list  (update)\n"
+            "├── terraform_data.in_map  (update)\n"
+            "└── terraform_data.top  (update)\n"
+            "\n"
+            "Summary: 0 failed; 1 with changes (+1 ~3 -1); 0 no change\n"
+        )
+
+
+def test_the_spacer_follows_the_whole_last_resource_in_the_detailed_view():
+    tree = render([named("sensitive", "s")], detailed=True).split("\n\n")[0]
+
+    assert tree.splitlines()[-6:] == [
+        "├── terraform_data.top  (update)",
+        "│   ├── input = <masked old data> → <masked new data>",
+        "│   └── output = <masked old data> → (known after apply)",
+        "│",
+        "└── output changes",
+        "    └── secret_out = <masked old data> → <masked new data>  (update)",
+    ]
+
+
+def test_the_spacer_and_label_never_wrap_at_a_narrow_width():
+    output = render([named("sensitive", "s")], "action", width=30)
+    lines = output.split("\n\n")[0].splitlines()
+    update = lines[lines.index("update  ~3 outputs=1") :][:7]
+
+    assert update == [
+        "update  ~3 outputs=1",
+        "└── s  ~3 outputs=1",
+        "    ├── terraform_data.in_list",
+        "    ├── terraform_data.in_map",
+        "    ├── terraform_data.top",
+        "    │",
+        "    └── output changes",
+    ]
+    assert lines[lines.index("    └── output changes") + 1] == "        └── secret_out"
+    # Elsewhere a resource's label is longer than the room, and stays whole.
+    assert max(columns(line) for line in update) <= 30
+
+
+def test_the_output_changes_label_is_dim_and_the_spacer_plain():
+    lines = render([named("sensitive", "s")], color=True).splitlines()
+    spacer = next(i for i, line in enumerate(lines) if is_spacer(line))
+
+    assert lines[spacer] == "│"
+    assert lines[spacer + 1] == "└── \x1b[2moutput changes\x1b[0m"
+    assert "\x1b[33mupdate\x1b[0m" in lines[spacer + 2]
 
 
 # --- secrets ---------------------------------------------------------------

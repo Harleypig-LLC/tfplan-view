@@ -15,7 +15,9 @@ A node that rolls up several changes counts them, as ``(create`` followed
 by a multiplication sign and the count.
 
 Detailed hangs the values under each change. Output changes are left out
-of the tree unless asked for, though every count still includes them. What
+of the tree unless asked for, though every count still includes them; shown,
+they come last, under a dimmed ``output changes`` branch set apart from the
+resources above it by a line of the parent's own connector. What
 a node is, and what it shows, is :mod:`tfplan_view.object_tree`'s; this
 module only draws it.
 """
@@ -81,7 +83,7 @@ def render_tree(
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
 
-    ``outputs`` false leaves the ``outputs`` node out of the tree; the
+    ``outputs`` false leaves the ``output changes`` branch out; the
     config lines and the summary line count output changes either way, so
     a config whose only change is an output still reads ``outputs=N``.
 
@@ -128,11 +130,16 @@ def _draw(
     for i, node in enumerate(nodes):
         last = i == len(nodes) - 1
         below = prefix + (last_cont if last else cont)
+
+        # A line holding only the parent's column opens a gap above the
+        # output changes, where there is anything above them to set apart.
+        if node.outputs and i:
+            out.append(encodable((prefix + cont).rstrip(), encoding))
+
+        label = style(node.label, DIM) if node.outputs else node.label
         # Escape codes are ASCII, so escaping a styled line leaves its
         # colour intact.
-        head = encodable(
-            prefix + (last_branch if last else branch) + node.label, encoding
-        )
+        head = encodable(prefix + (last_branch if last else branch) + label, encoding)
         tags = _tags(node.tags, style, times)
         part = encodable(_join(tags, note_text(node.note)), encoding)
 

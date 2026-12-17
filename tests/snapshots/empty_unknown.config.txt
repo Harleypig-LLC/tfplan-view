@@ -4,7 +4,8 @@ empty_unknown  +3 ~2 outputs=2
 ├── terraform_data.becomes_unknown  (update)
 ├── terraform_data.created  (create)
 ├── terraform_data.empties_updated  (update)
-└── outputs
+│
+└── output changes
     ├── empty_out  (create)
     └── unknown_out  (create)
 

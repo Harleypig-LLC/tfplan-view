@@ -9,7 +9,8 @@ create  +3 outputs=2
     ├── terraform_data.created
     │   └── input
     │       └── known = visible
-    └── outputs
+    │
+    └── output changes
         ├── empty_out
         └── unknown_out
 update  ~2
