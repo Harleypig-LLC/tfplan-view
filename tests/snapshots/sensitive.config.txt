@@ -4,7 +4,8 @@ sensitive  +1 ~3 -1 outputs=1
 ├── terraform_data.in_list  (update)
 ├── terraform_data.in_map  (update)
 ├── terraform_data.top  (update)
-└── outputs
+│
+└── output changes
     └── secret_out  (update)
 
 Summary: 0 failed; 1 with changes (+1 ~3 -1 outputs=1); 0 no change

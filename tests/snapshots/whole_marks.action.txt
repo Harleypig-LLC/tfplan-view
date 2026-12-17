@@ -4,7 +4,8 @@ create  +3 outputs=1
     │   ├── a.example
     │   └── b.example
     ├── terraform_data.accounts
-    └── outputs
+    │
+    └── output changes
         └── server_configs
 
 Summary: 0 failed; 1 with changes (+3 outputs=1); 0 no change

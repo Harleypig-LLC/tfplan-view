@@ -255,7 +255,7 @@ def test_the_tree_leaves_outputs_out_by_default(capsys):
 
     assert status == EXIT_OK
     assert out.startswith("s  +1 ~3 -1 outputs=1\n")
-    assert "└── outputs" not in out
+    assert "output changes" not in out
     assert "secret_out" not in out
     assert "(+1 ~3 -1 outputs=1)" in out
 
@@ -263,7 +263,7 @@ def test_the_tree_leaves_outputs_out_by_default(capsys):
 def test_outputs_reaches_the_tree(capsys):
     _, out, _ = run(capsys, "--outputs", f"s={FIXTURE_PLANS}/sensitive.json")
 
-    assert "└── outputs\n    └── secret_out  (update)\n" in out
+    assert "│\n└── output changes\n    └── secret_out  (update)\n" in out
 
 
 def test_outputs_leaves_the_table_unchanged(capsys):

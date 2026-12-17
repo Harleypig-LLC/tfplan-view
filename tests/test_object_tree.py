@@ -1001,7 +1001,7 @@ def output(name, action, after, before=None, unknown=False):
     )
 
 
-def test_outputs_sit_last_under_an_outputs_node():
+def test_outputs_sit_last_under_an_output_changes_node():
     # Red if outputs sort among the resources, or are not nested.
     lines = tree(
         change(type_="z_last", name="r"),
@@ -1015,7 +1015,8 @@ def test_outputs_sit_last_under_an_outputs_node():
 
     assert lines == [
         "├── z_last.r  (create)",
-        "└── outputs",
+        "│",
+        "└── output changes",
         "    ├── cfg  (update)",
         "    │   └── a = 1 → 2",
         "    ├── ip = 10.0.0.1  (create)",

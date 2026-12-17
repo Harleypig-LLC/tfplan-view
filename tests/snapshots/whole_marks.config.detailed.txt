@@ -19,7 +19,8 @@ whole_marks  +3 outputs=1
 │       └── sizes
 │           ├── g6-standard-2
 │           └── g6-nanode-1
-└── outputs
+│
+└── output changes
     └── server_configs = <masked new data>  (create)
 
 Summary: 0 failed; 1 with changes (+3 outputs=1); 0 no change

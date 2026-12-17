@@ -20,7 +20,8 @@ update  ~3 outputs=1
     ├── terraform_data.top
     │   ├── input = <masked old data> → <masked new data>
     │   └── output = <masked old data> → (known after apply)
-    └── outputs
+    │
+    └── output changes
         └── secret_out = <masked old data> → <masked new data>
 delete  -1
 └── sensitive  -1

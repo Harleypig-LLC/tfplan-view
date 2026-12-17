@@ -6,7 +6,8 @@ update  ~3 outputs=1
     ├── terraform_data.in_list
     ├── terraform_data.in_map
     ├── terraform_data.top
-    └── outputs
+    │
+    └── output changes
         └── secret_out
 delete  -1
 └── sensitive  -1

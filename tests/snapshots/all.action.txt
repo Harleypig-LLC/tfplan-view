@@ -3,7 +3,8 @@ create  +18 outputs=5
 │   ├── local_file.empty_content
 │   ├── random_id.pending
 │   ├── terraform_data.created
-│   └── outputs
+│   │
+│   └── output changes
 │       ├── empty_out
 │       └── unknown_out
 ├── every_action  +1
@@ -25,7 +26,8 @@ create  +18 outputs=5
 │   │   ├── a.example
 │   │   └── b.example
 │   ├── terraform_data.copy
-│   └── outputs
+│   │
+│   └── output changes
 │       ├── hosts
 │       └── modules
 ├── sensitive  +1
@@ -35,7 +37,8 @@ create  +18 outputs=5
     │   ├── a.example
     │   └── b.example
     ├── terraform_data.accounts
-    └── outputs
+    │
+    └── output changes
         └── server_configs
 update  ~15 outputs=1
 ├── empty_unknown  ~2
@@ -59,7 +62,8 @@ update  ~15 outputs=1
     ├── terraform_data.in_list
     ├── terraform_data.in_map
     ├── terraform_data.top
-    └── outputs
+    │
+    └── output changes
         └── secret_out
 replace  -/+4
 ├── every_action  -/+3

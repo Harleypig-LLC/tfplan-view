@@ -8,7 +8,8 @@ element, has a string ``label`` of its own. The trailing ``type.name``
 goes too when it is the only changed resource in its module instance;
 otherwise it stays, by name, qualified by type only where two in the
 instance share a name. A root resource keeps ``type.name``, and outputs
-sit under an ``outputs`` node.
+sit under an ``output changes`` node, a label no module call or resource
+can have.
 
 The compact view stops at the top-level module call, its key if it has
 one, and one level more, rolling everything deeper into that node. The
@@ -44,7 +45,7 @@ ARROW = " → "
 ASCII_ARROW = " -> "
 TIMES = "\u00d7"  # U+00D7 MULTIPLICATION SIGN
 ELEMENT = "-"
-OUTPUTS = "outputs"
+OUTPUTS = "output changes"
 
 _Kind = Literal["name", "key", "index", "outputs"]
 # Outputs come after every resource, as they do in a plan.
@@ -71,13 +72,16 @@ class Node:
 
     ``tags`` describe the changes at or rolled up into a path node;
     ``note`` the parts a value line adds (``added``, ``forces
-    replacement``). Every text is already :func:`printable`.
+    replacement``). Every text is already :func:`printable`. ``outputs``
+    marks the output changes branch, known by where it came from rather
+    than by its label.
     """
 
     label: str
     tags: tuple[Tag, ...] = ()
     note: tuple[str, ...] = ()
     children: list[Node] = field(default_factory=list)
+    outputs: bool = False
 
 
 # --- address to path -------------------------------------------------------
@@ -847,10 +851,14 @@ def object_tree(
 
 
 def _children(trie: _Trie, view: _View) -> list[Node]:
-    return [
-        _node(_step_label(step), trie.below[step], view)
-        for step in sorted(trie.below, key=_step_order)
-    ]
+    children: list[Node] = []
+
+    for step in sorted(trie.below, key=_step_order):
+        node = _node(_step_label(step), trie.below[step], view)
+        node.outputs = step[0] == "outputs"
+        children.append(node)
+
+    return children
 
 
 def _node(label: str, trie: _Trie, view: _View) -> Node:

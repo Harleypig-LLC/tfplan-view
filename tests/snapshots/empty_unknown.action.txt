@@ -3,7 +3,8 @@ create  +3 outputs=2
     ├── local_file.empty_content
     ├── random_id.pending
     ├── terraform_data.created
-    └── outputs
+    │
+    └── output changes
         ├── empty_out
         └── unknown_out
 update  ~2
