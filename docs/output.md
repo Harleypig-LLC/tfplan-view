@@ -65,10 +65,11 @@ its addresses make:
   are left out.
 - **Outputs** are counted on the config line (`outputs=1` above) and
   left out of the tree. `--outputs` puts them last, by name, under a
-  node labelled `output changes`, dimmed where colour is on; a module
-  call's name cannot hold a space, so that label is never a module. Where
-  resource changes sit above it, a line holding only the connector sets
-  it apart (`tfplan-view --width 80 --outputs s=sensitive.json`):
+  node labelled `output changes` and dimmed where colour is on. A module
+  call's name cannot hold a space, so the label can never be a module's.
+  Where resource changes sit above the node, a line holding only the
+  connector sets the node apart. Both show in the tree that
+  `tfplan-view --width 80 --outputs s=sensitive.json` prints:
 
   ```text
   s  +1 ~3 -1 outputs=1

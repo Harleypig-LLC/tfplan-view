@@ -62,10 +62,10 @@ with shift held.
 The tree reads as the printed tree does with `--detailed`: the same
 object paths, the same labels and the same values and differences (see
 [What it shows](output.md)). It always shows the values, so `--detailed`
-changes nothing here and is still accepted. The one line it leaves out is
-the one the printed tree draws above the `output changes` branch: every
-line here is a node the cursor stops on, so the branch is set apart by its
-label alone, dimmed.
+changes nothing here and is still accepted. It leaves out one line, which
+the printed tree draws above the `output changes` branch. Every line in
+this tree is a node the cursor stops on, so the branch is set apart only
+by its dimmed label.
 
 - **Grouped by config**: the configs with changes first, in the order
   given, each with its counts; then the failed and no-change configs
