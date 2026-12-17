@@ -15,6 +15,8 @@ defaults:
 
 env:
   MARKDOWNLINT_IMAGE: davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
 
 jobs:
   # One job, so the required check has one stable name (`ci`) that a matrix
@@ -103,6 +105,21 @@ jobs:
           docker run --rm --network=none -v "$PWD:/workdir:ro" -w /workdir \
             "$MARKDOWNLINT_IMAGE" "${docs[@]}"
           .github/scripts/prose-wrap "${docs[@]}"
+
+      # The same pins and arguments as the actionlint and zizmor hooks in
+      # .pre-commit-config.yaml. actionlint 1.7.12 does not yet know
+      # concurrency's `queue` key, which image.yml uses (rhysd/actionlint
+      # #657), so that one message is ignored; drop the -ignore once a
+      # release knows it. zizmor runs offline, as the hook does, so it needs
+      # no token; that leaves out its audits that ask GitHub.
+      - name: Lint workflows (actionlint, zizmor)
+        timeout-minutes: 5
+        run: |
+          docker run --rm --network=none -v "$PWD:/repo:ro" -w /repo \
+            "$ACTIONLINT_IMAGE" \
+            -ignore 'unexpected key "queue" for "concurrency" section'
+          docker run --rm --network=none -v "$PWD:/repo:ro" -w /repo \
+            "$ZIZMOR_IMAGE" --offline .github/workflows .github/dependabot.yml
 
       # Under an empty TMPDIR of its own, which must still be empty after:
       # a test run leaves the temp directory as it found it.

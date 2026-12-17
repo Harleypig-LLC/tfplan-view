@@ -51,6 +51,27 @@ repos:
         language: unsupported_script
         entry: .github/scripts/prose-wrap
         types: [markdown]
+      # Workflow linters, the same pins and arguments as ci.yml's "Lint
+      # workflows" step; bump each in both places together. actionlint
+      # 1.7.12 does not know concurrency's `queue` key yet (rhysd/actionlint
+      # #657), so that message is ignored. zizmor runs offline, needing no
+      # token.
+      - id: actionlint
+        name: actionlint
+        language: docker_image
+        entry: >-
+          --network=none
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -ignore 'unexpected key "queue" for "concurrency" section'
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: zizmor
+        name: zizmor
+        language: docker_image
+        entry: >-
+          --network=none
+          ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+          --offline
+        files: ^\.github/(workflows/.*\.ya?ml|dependabot\.ya?ml)$
       # The pyright CI runs: the dev group's pin, installed from poetry.lock
       # into the project's own environment, so there is no second pin to
       # keep in step. Checks the whole [tool.pyright] include set, as CI
