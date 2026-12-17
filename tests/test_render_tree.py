@@ -399,6 +399,70 @@ def test_a_module_called_outputs_is_not_the_output_changes():
     )
 
 
+def key_named_output_changes() -> ConfigPlan:
+    """``ordinary`` with its module key ``a.example`` renamed ``output
+    changes``, the outputs branch's own label."""
+    plan = named("ordinary", "o")
+
+    def renamed(change: Change) -> Change:
+        module = tuple(
+            (name, "output changes" if key == "a.example" else key)
+            for name, key in change.address.module
+        )
+        address = change.address.model_copy(update={"module": module})
+
+        return change.model_copy(update={"address": address})
+
+    return plan.model_copy(update={"changes": tuple(map(renamed, plan.changes))})
+
+
+KEY_NAMED_OUTPUT_CHANGES = {
+    "config": (
+        "o  +3 outputs=2\n"
+        "├── modules\n"
+        "│   ├── b.example  (create)\n"
+        "│   └── output changes  (create)\n"
+        "├── terraform_data.copy  (create)\n"
+        "│\n"
+        "└── output changes\n"
+        "    ├── hosts  (create)\n"
+        "    └── modules  (create)\n"
+    ),
+    "action": (
+        "create  +3 outputs=2\n"
+        "└── o  +3 outputs=2\n"
+        "    ├── modules\n"
+        "    │   ├── b.example\n"
+        "    │   └── output changes\n"
+        "    ├── terraform_data.copy\n"
+        "    │\n"
+        "    └── output changes\n"
+        "        ├── hosts\n"
+        "        └── modules\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_key_labelled_output_changes_is_not_the_outputs_branch(group):
+    # The branch is known by where it came from: red if it is found by its
+    # label, which spaces and dims the key as well.
+    output = render([key_named_output_changes()], group)
+
+    assert output.split("\n\n")[0] + "\n" == KEY_NAMED_OUTPUT_CHANGES[group]
+
+
+def test_a_key_labelled_output_changes_is_not_dimmed():
+    lines = render([key_named_output_changes()], color=True).splitlines()
+    key = lines.index("│   └── output changes  (\x1b[32mcreate\x1b[0m)")
+
+    assert lines[key - 1] == "│   ├── b.example  (\x1b[32mcreate\x1b[0m)"
+    branch = lines.index("└── \x1b[2moutput changes\x1b[0m")
+
+    assert lines[branch - 1] == "│"
+    assert sum("\x1b[2m" in line for line in lines) == 1
+
+
 @pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
 @pytest.mark.parametrize("group", GROUPS)
 def test_no_output_changes_draw_no_spacer_and_no_branch(group, detailed):
