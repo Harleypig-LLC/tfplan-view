@@ -51,7 +51,7 @@ line per config, or per action.
 Each grouping keeps its own folds and cursor. The other grouping is built
 the first time you switch to it and kept from then on, so switching back
 brings back the first grouping as you left it. `o` adds or removes the
-`outputs` branches in place, so everything else stays as it was.
+`output changes` branches in place, so everything else stays as it was.
 
 A line wider than the window is not wrapped. The tree scrolls sideways
 instead, with the scroll bar along its bottom edge or the mouse wheel
@@ -59,10 +59,13 @@ with shift held.
 
 ## What it shows
 
-The tree reads exactly as the printed tree does with `--detailed`: the
-same object paths, the same labels and the same values and differences
-(see [What it shows](output.md)). It always shows the values, so
-`--detailed` changes nothing here and is still accepted.
+The tree reads as the printed tree does with `--detailed`: the same
+object paths, the same labels and the same values and differences (see
+[What it shows](output.md)). It always shows the values, so `--detailed`
+changes nothing here and is still accepted. The one line it leaves out is
+the one the printed tree draws above the `output changes` branch: every
+line here is a node the cursor stops on, so the branch is set apart by its
+label alone, dimmed.
 
 - **Grouped by config**: the configs with changes first, in the order
   given, each with its counts; then the failed and no-change configs

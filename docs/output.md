@@ -64,8 +64,11 @@ its addresses make:
   <id>`, and an `other` change's own actions. `no-op` and `read` changes
   are left out.
 - **Outputs** are counted on the config line (`outputs=1` above) and
-  left out of the tree. `--outputs` puts them last, under an `outputs`
-  node, by name (`tfplan-view --width 80 --outputs s=sensitive.json`):
+  left out of the tree. `--outputs` puts them last, by name, under a
+  node labelled `output changes`, dimmed where colour is on; a module
+  call's name cannot hold a space, so that label is never a module. Where
+  resource changes sit above it, a line holding only the connector sets
+  it apart (`tfplan-view --width 80 --outputs s=sensitive.json`):
 
   ```text
   s  +1 ~3 -1 outputs=1
@@ -74,7 +77,8 @@ its addresses make:
   ├── terraform_data.in_list  (update)
   ├── terraform_data.in_map  (update)
   ├── terraform_data.top  (update)
-  └── outputs
+  │
+  └── output changes
       └── secret_out  (update)
   ```
 
