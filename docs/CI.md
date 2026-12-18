@@ -15,7 +15,7 @@ including a change to a step this section does not describe.
   - the "Image / image" check runs
   - the "Image / publish" check runs (after "image" finishes; only when its
     condition holds)
-- When commits are pushed to `main` →
+- When commits are pushed to `main` or `release/**` →
   - the "CI / ci" check runs
 - When a tag matching `v*` is pushed →
   - the "Image / image" check runs
@@ -26,19 +26,19 @@ including a change to a step this section does not describe.
 
 ### CI (`ci.yml`)
 
-File digest: `sha256:bab94db768f6a645`
+File digest: `sha256:75bfe847bdd1bc3d`
 
 Runs on:
 
 - `pull_request`
 - `push`
-  - Branches: `main`
+  - Branches: `main` and `release/**`
 
 #### ci (`ci`)
 
 ### Image (`image.yml`)
 
-File digest: `sha256:d5b71c011b2491b8`
+File digest: `sha256:4ab3f6b7c8d3fb3a`
 
 Runs on:
 
@@ -53,4 +53,4 @@ Runs on:
 - Waits on: `build`
 - Runs only when: `startsWith(github.ref, 'refs/tags/v')`
 
-<!-- END GENERATED CI DESCRIPTION sha256:4bac5a47979384ae -->
+<!-- END GENERATED CI DESCRIPTION sha256:0c0c6595c3e3adc2 -->
