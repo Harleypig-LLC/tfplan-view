@@ -26,7 +26,7 @@ including a change to a step this section does not describe.
 
 ### CI (`ci.yml`)
 
-File digest: `sha256:75bfe847bdd1bc3d`
+File digest: `sha256:fd14dc68b7e4173b`
 
 Runs on:
 
@@ -38,7 +38,7 @@ Runs on:
 
 ### Image (`image.yml`)
 
-File digest: `sha256:4ab3f6b7c8d3fb3a`
+File digest: `sha256:d28ccb1426563c89`
 
 Runs on:
 
@@ -53,4 +53,4 @@ Runs on:
 - Waits on: `build`
 - Runs only when: `startsWith(github.ref, 'refs/tags/v')`
 
-<!-- END GENERATED CI DESCRIPTION sha256:0c0c6595c3e3adc2 -->
+<!-- END GENERATED CI DESCRIPTION sha256:a9bfd6a9e73ba18f -->
