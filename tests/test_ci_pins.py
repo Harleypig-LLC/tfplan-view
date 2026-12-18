@@ -16,7 +16,7 @@ PIN = re.compile(
 
 def pinned_files() -> list[Path]:
     return [
-        *sorted((ROOT / ".github" / "workflows").glob("*.yml")),
+        *sorted((ROOT / ".github" / "workflows").glob("*.y*ml")),
         ROOT / ".pre-commit-config.yaml",
     ]
 
@@ -27,7 +27,11 @@ def pins() -> dict[str, dict[str, set[str]]]:
     found: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
 
     for path in pinned_files():
-        for match in PIN.finditer(path.read_text(encoding="utf-8")):
+        # A commented-out line pins nothing.
+        lines = path.read_text(encoding="utf-8").splitlines()
+        live = "\n".join(ln for ln in lines if not ln.lstrip().startswith("#"))
+
+        for match in PIN.finditer(live):
             ref = f"{match['tag']}@sha256:{match['digest']}"
             found[match["name"]][ref].add(path.name)
 
