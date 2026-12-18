@@ -1,9 +1,12 @@
 name: CI
 
+# release/** holds the maintenance branches: an older line is fixed on a
+# release/<line> branch, so the commit a fix release is tagged on has a ci
+# run, which the image workflow requires before it publishes.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
 
 permissions:
   contents: read
@@ -24,10 +27,10 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-24.04
-    # The slowest job measured in December 2026 took 101 seconds, so ten
-    # minutes is several times that, and far short of the 360-minute
-    # default a hung job would otherwise run to. Steps that fetch over the
-    # network get five minutes each of their own.
+    # The slowest recent runs, measured in December 2026, took 101 to 104
+    # seconds; ten minutes is several times that, and far short of the
+    # 360-minute default a hung job would otherwise run to. Steps that fetch
+    # over the network get five minutes each of their own.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,10 +111,10 @@ jobs:
 
       # The same pins and arguments as the actionlint and zizmor hooks in
       # .pre-commit-config.yaml. actionlint 1.7.12 does not yet know
-      # concurrency's `queue` key, which image.yml uses (rhysd/actionlint
-      # #657), so that one message is ignored; drop the -ignore once a
-      # release knows it. zizmor runs offline, as the hook does, so it needs
-      # no token; that leaves out its audits that ask GitHub.
+      # concurrency's `queue` key (rhysd/actionlint #657), which image.yml
+      # uses, so that one message is ignored. Drop the -ignore once a
+      # release knows the key. zizmor runs offline, as the hook does, so it
+      # needs no token. Running offline skips its audits that query GitHub.
       - name: Lint workflows (actionlint, zizmor)
         timeout-minutes: 5
         run: |

@@ -2,8 +2,9 @@
 # dependencies, the hashed Poetry install, the base image digest, and the
 # action SHAs. Updates land as PRs and pass the same required `ci` check.
 # Each entry waits 7 days after a release before proposing it, so a release
-# pulled within days of publication never reaches a pull request. The
-# cooldown applies to version updates only; security updates are not held.
+# withdrawn (yanked) within days of publication never reaches a pull
+# request. The cooldown applies to version updates only; security updates
+# are not held.
 version: 2
 updates:
   - package-ecosystem: pip # reads pyproject.toml and poetry.lock

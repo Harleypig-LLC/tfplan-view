@@ -26,12 +26,13 @@ pyright cannot resolve the interface's imports. CI installs it.
 The pre-commit hooks run pyright through `poetry run`, so the commit hook
 and CI check types with the one version `poetry.lock` pins.
 
-CI runs, for every pull request and every push to `main`, in one job whose
-check is named `ci`: `poetry check --lock`, ruff, pyright, markdownlint
-with the 78-column prose wrap, actionlint and zizmor on the workflows, and
-the tests on Python 3.11 and 3.14, each under an empty `TMPDIR` that must
-still be empty afterwards. [`CI.md`](CI.md) describes every workflow and
-job.
+CI runs, for every pull request and every push to `main` or a
+`release/**` branch, in one job whose check is named `ci`:
+`poetry check --lock`, ruff, pyright, markdownlint with the 78-column
+prose wrap, actionlint and zizmor on the workflows, and the tests on
+Python 3.11 and 3.14, each under an empty `TMPDIR` that must still be
+empty afterwards. [`CI.md`](CI.md) describes every workflow and job.
+
 How work is done here (branches, commits, pull requests, the checks a
 pull request passes) is in
 [`.claude/CONVENTIONS.md`](../.claude/CONVENTIONS.md).

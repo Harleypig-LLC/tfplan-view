@@ -29,10 +29,11 @@ jobs:
   build:
     name: image
     runs-on: ubuntu-24.04
-    # The slowest job measured in December 2026 took 101 seconds, so ten
-    # minutes is several times that, and far short of the 360-minute
-    # default a hung job would otherwise run to. Steps that fetch over the
-    # network get five minutes each of their own.
+    # The slowest recent runs, measured in December 2026, took 105 seconds
+    # for this job on a pull request and 125 seconds for both jobs together
+    # on a tag push; ten minutes is several times either, and far short of
+    # the 360-minute default a hung job would otherwise run to. Steps that
+    # fetch over the network get five minutes each of their own.
     timeout-minutes: 10
     permissions:
       contents: read
@@ -157,7 +158,9 @@ jobs:
     environment: release
     # One publish at a time, and none cancelled: two tags pushed close
     # together would otherwise race to move `latest`. `queue: max` keeps
-    # every waiting run, where the default keeps only the newest.
+    # every waiting run, where the default keeps only the newest. GitHub
+    # refuses `queue: max` beside `cancel-in-progress: true`, and the
+    # -ignore that lets actionlint pass `queue` hides that mistake too.
     concurrency:
       group: publish
       cancel-in-progress: false
@@ -168,11 +171,12 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      # The tagged commit must have passed the required `ci` check, which
-      # runs on every push to main; a tag cut on a commit CI never passed
-      # publishes nothing. Only GitHub Actions' own check run counts. A tag
-      # pushed while that run is still going fails here: re-run this job
-      # once it has passed.
+      # Publishes only when GitHub Actions' own `ci` check run on the
+      # tagged commit, the newest one, concluded success. `ci` runs on
+      # pushes to main and release/** and on pull requests, so a tag on a
+      # commit that never passed CI publishes nothing. The commit need not
+      # be on main. A tag pushed while that run is still going fails here:
+      # re-run this job once it has passed.
       - name: Require a passed ci check on the tagged commit
         timeout-minutes: 5
         env:
