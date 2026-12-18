@@ -1,0 +1,15 @@
+# The input for poetry.txt, which pins Poetry and its dependencies with
+# hashes for the Dockerfile and both workflows. They install it with
+#   pip install --require-hashes --no-deps -r .github/requirements/poetry.txt
+#
+# The line below is the one place Poetry's version is set. To change it,
+# edit that line, then regenerate poetry.txt from this directory with the
+# command its first lines record:
+#   cd .github/requirements
+#   uv pip compile --universal --generate-hashes --python-version 3.11 \
+#     poetry.in -o poetry.txt
+# Compiling here keeps the file's comments naming poetry.in, as
+# Dependabot's own compile of this directory does. The pins already in
+# poetry.txt are kept where they still resolve; add --upgrade to move them
+# all.
+poetry==2.5.3

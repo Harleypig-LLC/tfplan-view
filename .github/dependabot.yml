@@ -14,10 +14,12 @@ updates:
     cooldown:
       default-days: 7
 
-  # The hashed Poetry install: bump Poetry itself only. Its dependencies are
-  # pinned to what that Poetry release resolves, so regenerate the whole file
-  # with hashes when Poetry moves rather than bumping them one by one.
-  - package-ecosystem: pip
+  # The hashed Poetry install: bump Poetry itself only. `uv`, not `pip`, so
+  # the bump edits poetry.in and recompiles poetry.txt with `uv pip compile`
+  # and the options its first lines record (--universal, --python-version,
+  # --generate-hashes), giving the new release's hashes. The pip ecosystem
+  # would recompile with pip-tools, which knows neither option.
+  - package-ecosystem: uv
     directory: /.github/requirements
     schedule:
       interval: weekly
