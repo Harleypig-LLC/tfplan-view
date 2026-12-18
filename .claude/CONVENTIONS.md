@@ -1,6 +1,6 @@
 # tfplan-view conventions
 
-**Version:** v1.1.0
+**Version:** v1.2.0
 
 How work is done in this repository. It holds what is specific to
 tfplan-view; anything it does not mention follows ordinary practice for a
@@ -15,6 +15,11 @@ Python project.
 - **One branch per issue, named `feature/<n>-<slug>`**, where `<n>` is the
   issue number and `<slug>` a few words for the change:
   `feature/27-hygiene`.
+- **An older release line is fixed on a branch named `release/<line>`**,
+  such as `release/1.0`, cut from that line's latest release tag. Like
+  `main`, it is never committed to directly: it takes pull requests only,
+  squash-merged, with the `ci` check green. A fix for it is still worked
+  on a `feature/<n>-<slug>` branch, opened against the release branch.
 - **Work in a git worktree**, one per branch, in one central directory
   that holds the worktrees of every repository you work on, never inside
   or beside the main checkout, so the main checkout stays on `main`.
