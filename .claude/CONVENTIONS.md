@@ -19,7 +19,8 @@ Python project.
   such as `release/1.0`, cut from that line's latest release tag. Like
   `main`, it is never committed to directly: it takes pull requests only,
   squash-merged, with the `ci` check green. A fix for it is still worked
-  on a `feature/<n>-<slug>` branch, opened against the release branch.
+  on a `feature/<n>-<slug>` branch, whose pull request targets the release
+  branch.
 - **Work in a git worktree**, one per branch, in one central directory
   that holds the worktrees of every repository you work on, never inside
   or beside the main checkout, so the main checkout stays on `main`.

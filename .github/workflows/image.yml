@@ -12,7 +12,8 @@ permissions: {}
 
 # A newer push to a pull request cancels the run it supersedes. Every tag
 # push gets a group of its own (the run's id), so nothing ever cancels or
-# holds back a release; publish's own group below still queues those.
+# holds back a release; the publish job's own group, below, still runs
+# releases one at a time.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name == 'pull_request'

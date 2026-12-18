@@ -8,8 +8,8 @@
 #   cd .github/requirements
 #   uv pip compile --universal --generate-hashes --python-version 3.11 \
 #     poetry.in -o poetry.txt
-# Compiling here keeps the file's comments naming poetry.in, as
-# Dependabot's own compile of this directory does. The pins already in
-# poetry.txt are kept where they still resolve; add --upgrade to move them
-# all.
+# Compiling from this directory keeps poetry.txt's comments naming
+# poetry.in rather than a path to it, as Dependabot's own compile does.
+# The pins already in poetry.txt are kept where they still resolve; add
+# --upgrade to move them all.
 poetry==2.5.3

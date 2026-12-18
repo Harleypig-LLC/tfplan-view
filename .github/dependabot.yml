@@ -16,9 +16,10 @@ updates:
 
   # The hashed Poetry install: bump Poetry itself only. `uv`, not `pip`, so
   # the bump edits poetry.in and recompiles poetry.txt with `uv pip compile`
-  # and the options its first lines record (--universal, --python-version,
-  # --generate-hashes), giving the new release's hashes. The pip ecosystem
-  # would recompile with pip-tools, which knows neither option.
+  # and the options poetry.txt's header records (--universal,
+  # --python-version, --generate-hashes), giving the new release's hashes.
+  # The pip ecosystem would recompile with pip-tools, which has
+  # --generate-hashes but neither --universal nor --python-version.
   - package-ecosystem: uv
     directory: /.github/requirements
     schedule:

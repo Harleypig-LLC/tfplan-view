@@ -31,18 +31,18 @@ CI runs, for every pull request and every push to `main` or a
 `poetry check --lock`, ruff, pyright, markdownlint with the 78-column
 prose wrap, actionlint and zizmor on the workflows, and the tests on
 Python 3.11 and 3.14, each under an empty `TMPDIR` that must still be
-empty afterwards. [`CI.md`](CI.md) describes every workflow and job.
-A newer push to a pull request cancels the CI and image runs it
-supersedes; runs on `main`, `release/**` and tags are never cancelled.
+empty afterwards. A newer push to a pull request cancels the CI and image
+runs it supersedes; runs on `main`, `release/**` and tags are never
+cancelled. [`CI.md`](CI.md) describes every workflow and job.
 
-Two tests keep CI's own files in step: each linter image pinned both in a
-workflow and in `.pre-commit-config.yaml` must carry the same tag and
-digest in both, and `CI.md` must carry each workflow file's current
-digest, so a workflow edit fails the tests until the page is regenerated.
+`tests/test_ci_pins.py` checks that each linter image pinned both in a
+workflow and in `.pre-commit-config.yaml` carries the same tag and digest
+in both, so the commit hooks run what CI runs.
 
 CI and the Dockerfile install Poetry from
-`.github/requirements/poetry.txt`, pinned with hashes and compiled from
-`poetry.in` beside it; `poetry.in` says how to change Poetry's version.
+`.github/requirements/poetry.txt`, which pins it with hashes and is
+compiled from `poetry.in` beside it; `poetry.in` says how to change
+Poetry's version.
 
 How work is done here (branches, commits, pull requests, the checks a
 pull request passes) is in

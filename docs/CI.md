@@ -38,7 +38,7 @@ Runs on:
 
 ### Image (`image.yml`)
 
-File digest: `sha256:d28ccb1426563c89`
+File digest: `sha256:af32c3be9b09700c`
 
 Runs on:
 
@@ -53,4 +53,4 @@ Runs on:
 - Waits on: `build`
 - Runs only when: `startsWith(github.ref, 'refs/tags/v')`
 
-<!-- END GENERATED CI DESCRIPTION sha256:a9bfd6a9e73ba18f -->
+<!-- END GENERATED CI DESCRIPTION sha256:844015a995acdba2 -->
