@@ -10,6 +10,16 @@ on:
 
 permissions: {}
 
+# A newer push to a pull request cancels the run it supersedes. Every tag
+# push gets a group of its own (the run's id), so nothing ever cancels or
+# holds back a release; the publish job's own group, below, still runs
+# releases one at a time.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Explicit, so a failed first stage of a pipe fails its step (pipefail).
 defaults:
   run:
