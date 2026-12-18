@@ -1,9 +1,12 @@
 name: CI
 
+# release/** holds the maintenance branches: an older line is fixed on a
+# release/<line> branch, so the commit a fix release is tagged on has a ci
+# run, which the image workflow requires before it publishes.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
 
 permissions:
   contents: read
@@ -15,6 +18,8 @@ defaults:
 
 env:
   MARKDOWNLINT_IMAGE: davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
 
 jobs:
   # One job, so the required check has one stable name (`ci`) that a matrix
@@ -22,6 +27,11 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-24.04
+    # The slowest recent runs, measured in December 2026, took 101 to 104
+    # seconds; ten minutes is several times that, and far short of the
+    # 360-minute default a hung job would otherwise run to. Steps that fetch
+    # over the network get five minutes each of their own.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +48,7 @@ jobs:
       # the poetry executable goes on PATH, so the venv's python does not
       # shadow the ones setup-python installed.
       - name: Install Poetry
+        timeout-minutes: 5
         run: |
           python3.14 -m venv "$RUNNER_TEMP/poetry"
           "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --no-deps \
@@ -47,15 +58,33 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # Downloads only, keyed on the lock file; the venvs are rebuilt by
-      # `poetry sync` every run, so a stale one can never be reused.
-      - name: Cache Poetry downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # `poetry sync` every run, so a stale one can never be reused. Every
+      # run restores; only a push to main saves (the last step), so pull
+      # requests do not fill the cache with entries nothing else can read.
+      - name: Restore Poetry downloads
+        id: cache
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/pypoetry/cache
             ~/.cache/pypoetry/artifacts
           key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
           restore-keys: poetry-${{ runner.os }}-
+
+      - name: Report the cache result
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+          MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          if [[ $HIT == true ]]; then
+            result="hit (\`$MATCHED\`)"
+          elif [[ -n $MATCHED ]]; then
+            result="partial hit (\`$MATCHED\`)"
+          else
+            result="miss"
+          fi
+          echo "Poetry download cache: $result" >> "$GITHUB_STEP_SUMMARY"
 
       # Fails when poetry.lock is out of step with pyproject.toml.
       - name: Check the lock file
@@ -73,11 +102,27 @@ jobs:
 
       # The same pins as the markdownlint hook in .pre-commit-config.yaml.
       - name: Lint Markdown (markdownlint, prose wrap)
+        timeout-minutes: 5
         run: |
           mapfile -t docs < <(git ls-files '*.md')
           docker run --rm --network=none -v "$PWD:/workdir:ro" -w /workdir \
             "$MARKDOWNLINT_IMAGE" "${docs[@]}"
           .github/scripts/prose-wrap "${docs[@]}"
+
+      # The same pins and arguments as the actionlint and zizmor hooks in
+      # .pre-commit-config.yaml. actionlint 1.7.12 does not yet know
+      # concurrency's `queue` key (rhysd/actionlint #657), which image.yml
+      # uses, so that one message is ignored. Drop the -ignore once a
+      # release knows the key. zizmor runs offline, as the hook does, so it
+      # needs no token. Running offline skips its audits that query GitHub.
+      - name: Lint workflows (actionlint, zizmor)
+        timeout-minutes: 5
+        run: |
+          docker run --rm --network=none -v "$PWD:/repo:ro" -w /repo \
+            "$ACTIONLINT_IMAGE" \
+            -ignore 'unexpected key "queue" for "concurrency" section'
+          docker run --rm --network=none -v "$PWD:/repo:ro" -w /repo \
+            "$ZIZMOR_IMAGE" --offline .github/workflows .github/dependabot.yml
 
       # Under an empty TMPDIR of its own, which must still be empty after:
       # a test run leaves the temp directory as it found it.
@@ -108,3 +153,17 @@ jobs:
             echo "::error::the test run left $leftover in TMPDIR"
             exit 1
           fi
+
+      # Saved under the restore step's exact key, and only when that key
+      # missed: an exact hit has nothing new to store.
+      - name: Save Poetry downloads
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pypoetry/cache
+            ~/.cache/pypoetry/artifacts
+          key: ${{ steps.cache.outputs.cache-primary-key }}

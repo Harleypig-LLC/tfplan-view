@@ -1,12 +1,14 @@
 # The container image
 
 An image is published to `ghcr.io/harleypig-llc/tfplan-view` for every
-release, tagged with the version: the git tag `v1.0.0` publishes the
-image tag `1.0.0`. `latest` is the highest stable release:
-a pre-release such as `1.2.0-rc1`, or a fix to an older line released
-after a newer one, gets its version tag alone. It carries the `tui` extra,
-runs as a non-root user, and holds no plan data. Mount the plans
-directory at `/plans`, read-only, because plans hold secrets:
+release, tagged with the version: the git tag `v1.0.0` publishes the image tag
+`1.0.0`. `latest` is the highest stable release: a pre-release such as
+`1.2.0-rc1`, or a fix to an older line released after a newer one, gets its
+version tag alone. An image is published only for a tagged commit that passed
+the `ci` check, so an older line is fixed on a `release/<line>` branch, such
+as `release/1.0`, whose pushes run CI. It carries the `tui` extra, runs as a
+non-root user, and holds no plan data. Mount the plans directory at `/plans`,
+read-only, because plans hold secrets:
 
 ```sh
 docker run --rm --read-only -v "$PWD/plans:/plans:ro" \

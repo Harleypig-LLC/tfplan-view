@@ -1,6 +1,6 @@
 # tfplan-view conventions
 
-**Version:** v1.0.1
+**Version:** v1.1.0
 
 How work is done in this repository. It holds what is specific to
 tfplan-view; anything it does not mention follows ordinary practice for a
@@ -15,8 +15,9 @@ Python project.
 - **One branch per issue, named `feature/<n>-<slug>`**, where `<n>` is the
   issue number and `<slug>` a few words for the change:
   `feature/27-hygiene`.
-- **Work in a git worktree**, one per branch, beside the main checkout
-  rather than inside it, so the main checkout stays on `main`.
+- **Work in a git worktree**, one per branch, in one central directory
+  that holds the worktrees of every repository you work on, never inside
+  or beside the main checkout, so the main checkout stays on `main`.
 
 ## Commits
 
@@ -60,10 +61,11 @@ tests are skipped, so a local run would not match CI.
 - `poetry run pyright`
 - `poetry run pytest`, which leaves the temp directory as it found it
 - `pre-commit run --all-files`, which adds hadolint on the `Dockerfile`,
-  markdownlint, and the 78-column prose wrap
+  markdownlint, the 78-column prose wrap, and actionlint and zizmor on the
+  workflows
 
-The fix-mode config, `.pre-commit-config-fix.yaml`, is run by hand to
-apply ruff's fixes and whitespace fixes.
+The fix-mode config, `.pre-commit-config-fix.yaml`, applies ruff's fixes
+and whitespace fixes. Anyone, agent or person, may run it.
 
 ## Markdown
 

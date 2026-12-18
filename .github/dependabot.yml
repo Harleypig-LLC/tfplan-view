@@ -1,12 +1,18 @@
 # Weekly updates for everything this repo pins: the Poetry-locked Python
 # dependencies, the hashed Poetry install, the base image digest, and the
 # action SHAs. Updates land as PRs and pass the same required `ci` check.
+# Each entry waits 7 days after a release before proposing it, so a release
+# withdrawn (yanked) within days of publication never reaches a pull
+# request. The cooldown applies to version updates only; security updates
+# are not held.
 version: 2
 updates:
   - package-ecosystem: pip # reads pyproject.toml and poetry.lock
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
 
   # The hashed Poetry install: bump Poetry itself only. Its dependencies are
   # pinned to what that Poetry release resolves, so regenerate the whole file
@@ -15,6 +21,8 @@ updates:
     directory: /.github/requirements
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: poetry
 
@@ -22,8 +30,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
