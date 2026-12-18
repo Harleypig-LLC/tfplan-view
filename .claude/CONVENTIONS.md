@@ -15,10 +15,9 @@ Python project.
 - **One branch per issue, named `feature/<n>-<slug>`**, where `<n>` is the
   issue number and `<slug>` a few words for the change:
   `feature/27-hygiene`.
-- **Work in a git worktree**, one per branch, kept in one central
-  worktree tree outside the main checkout: a single directory that holds
-  the worktrees of every repository you work on, never inside or beside
-  the checkout itself. The main checkout stays on `main`.
+- **Work in a git worktree**, one per branch, in one central directory
+  that holds the worktrees of every repository you work on, never inside
+  or beside the main checkout, so the main checkout stays on `main`.
 
 ## Commits
 
@@ -66,7 +65,7 @@ tests are skipped, so a local run would not match CI.
   workflows
 
 The fix-mode config, `.pre-commit-config-fix.yaml`, applies ruff's fixes
-and whitespace fixes. Anyone may run it, an agent or a person.
+and whitespace fixes. Anyone, agent or person, may run it.
 
 ## Markdown
 

@@ -3,7 +3,7 @@
 **Version:** v0.1.0
 
 How issue and configuration reviews treat this repository. How work is
-done here is `CONVENTIONS.md`.
+done here is in `CONVENTIONS.md`.
 
 ## Kept divergences
 
@@ -16,14 +16,16 @@ conventions).
 
 kind: rule
 local: .claude/CONVENTIONS.md
-means: branches are named `feature/<n>-<slug>`, a fixed `feature` prefix
+means: branches are named `feature/<n>-<slug>`: a fixed `feature` prefix
   and a few words describing the change, in place of a work-type prefix
-  and random words. A branch name here says what the change is.
+  and random words. The issue number `<n>` sits where the generic name
+  puts it, so it is not part of the difference. A branch name here says
+  what the change is.
 
 ### qa
 
 kind: rule
 local: .claude/CONVENTIONS.md
 means: `/code-review` runs on the diff before every merge, with no
-  opt-out. A pull request here may not record a reason for skipping the
-  review.
+  opt-out: a pull request here cannot skip the review by recording a
+  reason.
