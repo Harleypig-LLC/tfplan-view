@@ -243,6 +243,14 @@
 │   [0] = "a.example"                                                          │
 │   [1] = "b.example"                                                          │
 ├────────────────┬───────────┬────────────────┬────────────────┬───────────────┤
+│ outputs_only   │ create    │                │ output.added   │               │
+│   "here"                                                                     │
+├────────────────┬───────────┬────────────────┬────────────────┬───────────────┤
+│ outputs_only   │ update    │                │ output.changed │               │
+│   "new"                                                                      │
+├────────────────┬───────────┬────────────────┬────────────────┬───────────────┤
+│ outputs_only   │ delete    │                │ output.removed │               │
+├────────────────┼───────────┼────────────────┼────────────────┼───────────────┤
 │ password_chang │ update    │ terraform_data │ terraform_data │ input, output │
 │ es             │           │                │ .users["all"]  │               │
 │   id = "00000000-0000-4000-8000-000000000001"                                │
@@ -351,5 +359,5 @@
 └────────────────┴───────────┴────────────────┴────────────────┴───────────────┘
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

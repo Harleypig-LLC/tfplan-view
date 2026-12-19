@@ -643,6 +643,38 @@ def test_the_line_counts_follow_the_o_key(group, outputs):
     assert after == before
 
 
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_a_real_plan_changing_only_outputs_reads_the_note(group):
+    # The outputs_only fixture. Red if its lines keep their outputs=N count
+    # with the outputs hidden, or lose it with them shown.
+    plan = load_config(Source("outputs_only", FIXTURES / "outputs_only.json"))
+    tops = tui.outline([plan], group=group)
+    lines = (
+        [*tops, *(c for t in tops for c in t.children)] if group == "action" else tops
+    )
+
+    hidden = [plain(n.label_for(False)) for n in lines]
+    shown = [plain(n.label_for(True)) for n in lines]
+
+    if group == "config":
+        assert hidden == ["outputs_only  output changes only"]
+        assert shown == ["outputs_only  outputs=3"]
+
+    else:
+        assert hidden == [
+            "create  output changes only",
+            "update  output changes only",
+            "delete  output changes only",
+            *["outputs_only  output changes only"] * 3,
+        ]
+        assert shown == [
+            "create  outputs=1",
+            "update  outputs=1",
+            "delete  outputs=1",
+            *["outputs_only  outputs=1"] * 3,
+        ]
+
+
 @needs_textual
 def test_the_app_summary_counts_outputs_either_way():
     # Red if the summary bar follows the o key too.
@@ -833,7 +865,7 @@ def test_the_summary_counts_and_is_set_apart():
 
     line, top, bottom, background, menu_background, tree_background = run(app, steps)
 
-    assert line.startswith("Summary: 1 failed; 10 with changes (")
+    assert line.startswith("Summary: 1 failed; 11 with changes (")
     assert line.endswith("; 3 with no change")
     for name in ("broken", "no_changes", "quiet_a"):
         assert name not in line

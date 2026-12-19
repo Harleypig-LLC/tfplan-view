@@ -272,6 +272,38 @@ def test_a_plan_changing_only_an_output_under_action_grouping(detailed):
     )
 
 
+OUTPUTS_ONLY_HIDDEN = {
+    "config": "outputs_only  output changes only\n",
+    "action": (
+        "create  output changes only\n"
+        "└── outputs_only  output changes only\n"
+        "update  output changes only\n"
+        "└── outputs_only  output changes only\n"
+        "delete  output changes only\n"
+        "└── outputs_only  output changes only\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_real_plan_changing_only_outputs(group, tool):
+    # The outputs_only fixture: one output each created, updated and
+    # deleted, beside a resource and an output that do not change. Red if
+    # an output-only config, action or bucket line counts hidden outputs,
+    # goes bare, or is dropped.
+    configs = [load("outputs_only", tool)]
+    summary = "\nSummary: 0 failed; 1 with changes (outputs=3); 0 no change\n"
+    hidden = render(configs, group, outputs=False)
+    shown = render(configs, group, outputs=True)
+
+    assert hidden == OUTPUTS_ONLY_HIDDEN[group] + summary
+    assert shown.splitlines()[0] == (
+        "outputs_only  outputs=3" if group == "config" else "create  outputs=1"
+    )
+    assert "output changes only" not in shown
+
+
 @pytest.mark.parametrize("group", GROUPS)
 def test_output_changes_only_is_dimmed_as_no_change_is(group):
     # Red if the note takes the counts' plain style.

@@ -1,4 +1,4 @@
-create  +18 outputs=5
+create  +18 outputs=6
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
 │   ├── random_id.pending
@@ -30,6 +30,9 @@ create  +18 outputs=5
 │   └── output changes
 │       ├── hosts
 │       └── modules
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── added
 ├── sensitive  +1
 │   └── terraform_data.created
 └── whole_marks  +3 outputs=1
@@ -40,7 +43,7 @@ create  +18 outputs=5
     │
     └── output changes
         └── server_configs
-update  ~15 outputs=1
+update  ~15 outputs=2
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
 │   └── terraform_data.empties_updated
@@ -56,6 +59,9 @@ update  ~15 outputs=1
 ├── modules  ~1
 │   └── hosts
 │       └── a.example
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── changed
 ├── password_changes  ~4
 │   └── terraform_data.users  (×4)
 └── sensitive  ~3 outputs=1
@@ -72,11 +78,14 @@ replace  -/+4
 │   └── terraform_data.replaced_cbd  (new one first)
 └── forget_import  -/+1
     └── random_id.imported_replaced  (importing)
-delete  -3
+delete  -3 outputs=1
 ├── every_action  -1
 │   └── terraform_data.destroyed
 ├── modules  -1
 │   └── terraform_data.worker
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── removed
 └── sensitive  -1
     └── terraform_data.destroyed
 move  move=1
@@ -90,5 +99,5 @@ forget  forget=1
     └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

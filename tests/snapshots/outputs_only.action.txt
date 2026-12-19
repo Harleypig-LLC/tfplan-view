@@ -1,0 +1,14 @@
+create  outputs=1
+└── outputs_only  outputs=1
+    └── output changes
+        └── added
+update  outputs=1
+└── outputs_only  outputs=1
+    └── output changes
+        └── changed
+delete  outputs=1
+└── outputs_only  outputs=1
+    └── output changes
+        └── removed
+
+Summary: 0 failed; 1 with changes (outputs=3); 0 no change

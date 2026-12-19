@@ -108,6 +108,9 @@
 │   [0] = "a.example"                                                          │
 │   [1] = "b.example"                                                          │
 ├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ outputs_only    │ create  │                │ output.added   │                │
+│   "here"                                                                     │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
 │ sensitive       │ create  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .created       │                │
 │   input.nested.deeper[0] = <masked new data>                                 │
@@ -210,6 +213,9 @@
 │   input.name = "a.example"                                                   │
 │   input.tags[0] = "web"                                                      │
 │   input.tags[1] = "db"                                                       │
+├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
+│ outputs_only    │ update  │                │ output.changed │                │
+│   "new"                                                                      │
 ├─────────────────┬─────────┬────────────────┬────────────────┬────────────────┤
 │ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
 │ s               │         │                │ .users["all"]  │                │
@@ -321,6 +327,8 @@
 │ modules         │ delete  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .worker[2]     │                │
 ├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
+│ outputs_only    │ delete  │                │ output.removed │                │
+├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
 │ sensitive       │ delete  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .destroyed     │                │
 ├─────────────────┼─────────┼────────────────┼────────────────┼────────────────┤
@@ -345,5 +353,5 @@
 └─────────────────┴─────────┴────────────────┴────────────────┴────────────────┘
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)
