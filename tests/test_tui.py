@@ -88,6 +88,10 @@ def output_only() -> ConfigPlan:
 SPACER = re.compile(r"^[│ ]+$")
 
 
+def plain(label) -> str:
+    return "".join(text for text, _ in label)
+
+
 def printed(configs, group, outputs=True) -> list[str]:
     """The printed tree's lines with ``--detailed``, glyphs and spacer lines
     stripped."""
@@ -111,7 +115,7 @@ def test_outline_reads_as_the_printed_detailed_tree(group, outputs):
     # object_tree: the old path tree quoted keys, drew no labels and no diffs.
     configs = every_case()
     nodes = tui.outline(configs, group=group)
-    labels = [node.plain for node in tui.walk(nodes, outputs)]
+    labels = [plain(node.label_for(outputs)) for node in tui.walk(nodes, outputs)]
 
     assert len(labels) > 100
     assert labels == printed(configs, group, outputs)
@@ -580,6 +584,78 @@ def test_a_config_changing_only_outputs_opens_once_they_are_shown():
     assert not closed
     assert opens
     assert below == ["output changes"]
+
+
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_an_output_only_line_has_a_note_for_while_outputs_are_hidden(group):
+    # Red if the hidden label still counts the outputs, or is not dim.
+    top = tui.outline([output_only()], group=group)[0]
+    lines = [top] if group == "config" else [top, top.children[0]]
+
+    for node in lines:
+        assert node.plain.endswith("  outputs=1")
+        assert node.hidden_label is not None
+        assert node.hidden_label[-1] == (tui.OUTPUT_CHANGES_ONLY, "dim")
+
+
+def test_a_line_without_output_changes_has_one_label():
+    # Red if every line gets a second label whether it counts outputs or not.
+    plan = sensitive().model_copy(update={"outputs": ()})
+    nodes = tui.outline([plan], group="action")
+
+    assert all(n.hidden_label is None for n in tui.walk(nodes, True))
+
+
+@needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("outputs", [False, True])
+def test_the_line_counts_follow_the_o_key(group, outputs):
+    # Red if the labels are drawn once and not redrawn on the toggle, or
+    # if --outputs does not set the starting labels.
+    app = tui.make_app([output_only(), sensitive()], group=group, outputs=outputs)
+
+    def counted() -> list[str]:
+        # The config lines, or the action lines and their bucket lines.
+        tops = list(app.current_tree.root.children)
+        below = [c for t in tops for c in t.children] if group == "action" else []
+
+        return [n.label.plain for n in [*tops, *below]]
+
+    async def steps(pilot):
+        await expand_all(pilot)
+        first = counted()
+        await pilot.press("o")
+        await pilot.pause()
+        second = counted()
+        await pilot.press("o")
+        await pilot.pause()
+        return first, second, counted()
+
+    first, second, third = run(app, steps)
+    shown, hidden = (first, second) if outputs else (second, first)
+
+    assert any(ln.endswith(" outputs=1") for ln in shown)
+    assert not [ln for ln in hidden if "outputs=" in ln]
+    assert any(ln.endswith("  output changes only") for ln in hidden)
+    assert not [ln for ln in shown if "output changes only" in ln]
+    assert third == first
+
+
+@needs_textual
+def test_the_app_summary_counts_outputs_either_way():
+    # Red if the summary bar follows the o key too.
+    app = tui.make_app([output_only()], group="config")
+
+    async def steps(pilot):
+        before = status(app)
+        await pilot.press("o")
+        await pilot.pause()
+        return before, status(app)
+
+    before, after = run(app, steps)
+
+    assert "outputs=1" in before
+    assert after == before
 
 
 def children_of(app, prefix):

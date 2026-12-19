@@ -15,9 +15,10 @@ A node that rolls up several changes counts them, as ``(create`` followed
 by a multiplication sign and the count.
 
 Detailed hangs the values under each change. Output changes are left out
-of the tree unless asked for, though every count still includes them; shown,
-they come last, under a dimmed ``output changes`` branch set apart from the
-resources above it by a line of the parent's own connector. What
+of the tree unless asked for, and so is their count on each line, though
+the summary line counts them either way; shown, they come last, under a
+dimmed ``output changes`` branch set apart from the resources above it by
+a line of the parent's own connector. What
 a node is, and what it shows, is :mod:`tfplan_view.object_tree`'s; this
 module only draws it.
 """
@@ -43,7 +44,9 @@ from tfplan_view.style import BOLD, DIM, RED_BOLD, Style
 from tfplan_view.style import visible_width as _visible
 from tfplan_view.summary import (
     NO_CHANGE,
+    OUTPUT_CHANGES_ONLY,
     Bucket,
+    Counts,
     Group,
     GroupBy,
     encodable,
@@ -83,9 +86,9 @@ def render_tree(
 ) -> str:
     """The tree for ``configs`` and the summary line, newline-terminated.
 
-    ``outputs`` false leaves the ``output changes`` branch out; the
-    config lines and the summary line count output changes either way, so
-    a config whose only change is an output still reads ``outputs=N``.
+    ``outputs`` false leaves the ``output changes`` branch out, and the
+    ``outputs=N`` count off every line but the summary line; a line whose
+    only changes are outputs then reads ``output changes only``.
 
     A node's parenthesised part that would run past ``width`` terminal
     columns wraps at its separators, its continuation lines indented under
@@ -214,7 +217,7 @@ def _group_node(
             arrow=arrow,
         )
 
-        return _join(name, style.counts(top.counts)), children
+        return _join(name, _counts(top.counts, show_outputs, style)), children
 
     action = top.buckets[0].action
     children = [
@@ -222,7 +225,9 @@ def _group_node(
         for b in top.buckets
     ]
 
-    return _join(style.action(action), style.counts(top.counts)), children
+    counts = _counts(top.counts, show_outputs, style)
+
+    return _join(style.action(action), counts), children
 
 
 def _bucket_node(
@@ -233,7 +238,8 @@ def _bucket_node(
     crowded: dict[str, set[tuple[object, ...]]],
     arrow: str,
 ) -> Node:
-    label = _join(style(printable(bucket.config), BOLD), style.counts(bucket.counts))
+    name = style(printable(bucket.config), BOLD)
+    label = _join(name, _counts(bucket.counts, show_outputs, style))
     children = object_tree(
         bucket.changes,
         bucket.outputs if show_outputs else (),
@@ -244,3 +250,14 @@ def _bucket_node(
     )
 
     return Node(label=label, children=children)
+
+
+def _counts(counts: Counts, show_outputs: bool, style: Style) -> str:
+    """A line's counts, ``outputs=N`` among them only while outputs are
+    shown."""
+    text = style.counts(counts, show_outputs)
+
+    if not text and counts.outputs:
+        return style(OUTPUT_CHANGES_ONLY, DIM)
+
+    return text
