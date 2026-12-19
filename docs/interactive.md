@@ -51,7 +51,10 @@ line per config, or per action.
 Each grouping keeps its own folds and cursor. The other grouping is built
 the first time you switch to it and kept from then on, so switching back
 brings back the first grouping as you left it. `o` adds or removes the
-`output changes` branches in place, so everything else stays as it was.
+`output changes` branches in place, with the `outputs=N` counts on the
+config and action lines above them, so the folds and the cursor stay as
+they were. While the outputs are hidden, a line whose only changes are
+outputs reads `output changes only`, dimmed like `no change`.
 
 A line wider than the window is not wrapped. The tree scrolls sideways
 instead, with the scroll bar along its bottom edge or the mouse wheel
