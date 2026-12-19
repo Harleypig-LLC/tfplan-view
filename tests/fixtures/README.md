@@ -184,6 +184,18 @@ with its label under `input`; a unit test on hand-built data covers the
 label itself. Covering it from a real plan needs a credential-free
 provider whose resource has a top-level `label`.
 
+**`outputs_only`** — a plan whose only changes are outputs. stage2 keeps
+`terraform_data.kept` as stage1 left it, so `resource_changes` holds a
+single `no-op`, and changes the root outputs with plain values:
+
+- `added` — `create`: `"here"`, new in stage2.
+- `changed` — `update`: `"old"` to `"new"`.
+- `removed` — `delete`: dropped from stage2.
+- `kept` — `no-op`: `"same"` on both sides.
+
+Each changed output has a different action, so grouped by action every
+action line and every config line under it holds outputs only.
+
 **`no_changes`** — one `terraform_data` planned against its own state.
 `resource_changes` holds a single `no-op` entry; there is nothing to show.
 

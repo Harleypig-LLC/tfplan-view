@@ -47,6 +47,11 @@ ordinary  +3 outputs=2
 └── output changes
     ├── hosts  (create)
     └── modules  (create)
+outputs_only  outputs=3
+└── output changes
+    ├── added  (create)
+    ├── changed  (update)
+    └── removed  (delete)
 password_changes  ~4
 └── terraform_data.users  (update ×4)
 sensitive  +1 ~3 -1 outputs=1
@@ -70,5 +75,5 @@ broken  FAILED: did not plan
 no_changes  no change
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

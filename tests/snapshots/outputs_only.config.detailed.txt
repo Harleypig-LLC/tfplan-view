@@ -1,0 +1,7 @@
+outputs_only  outputs=3
+└── output changes
+    ├── added = here  (create)
+    ├── changed = old → new  (update)
+    └── removed  (delete)
+
+Summary: 0 failed; 1 with changes (outputs=3); 0 no change

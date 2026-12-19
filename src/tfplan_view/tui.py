@@ -31,6 +31,7 @@ from tfplan_view import object_tree as ot
 from tfplan_view.model import Action, Change, ConfigPlan, OutputChange
 from tfplan_view.summary import (
     NO_CHANGE,
+    OUTPUT_CHANGES_ONLY,
     SUMMARY_PREFIX,
     Bucket,
     Counts,
@@ -103,10 +104,19 @@ class Node(BaseModel):
     label: tuple[Segment, ...]
     children: tuple[Node, ...] = ()
     outputs: bool = False
+    # The label while output changes are hidden, where it differs.
+    hidden_label: tuple[Segment, ...] | None = None
 
     @property
     def plain(self) -> str:
         return "".join(text for text, _ in self.label)
+
+    def label_for(self, outputs: bool) -> tuple[Segment, ...]:
+        """The label with output changes shown, or hidden."""
+        if outputs or self.hidden_label is None:
+            return self.label
+
+        return self.hidden_label
 
     def shown(self, outputs: bool) -> tuple[Node, ...]:
         """The children shown, with or without the ``output changes``
@@ -130,16 +140,31 @@ def _joined(*parts: Sequence[Segment]) -> tuple[Segment, ...]:
     return tuple(out)
 
 
-def _counts(counts: Counts) -> list[Segment]:
+def _counts(counts: Counts, outputs: bool = True) -> list[Segment]:
     out: list[Segment] = []
 
-    for action, text in counts.tokens():
+    for action, text in counts.tokens(outputs):
         if out:
             out.append((" ", None))
 
         out.append((text, ACTION_STYLES[action] if action else None))
 
     return out
+
+
+def _labels(
+    head: Sequence[Segment], counts: Counts
+) -> tuple[tuple[Segment, ...], tuple[Segment, ...] | None]:
+    """A counted line's label with output changes shown, and the one with
+    them hidden where it differs."""
+    label = _joined(head, _counts(counts))
+
+    if not counts.outputs:
+        return label, None
+
+    rest = _counts(counts, outputs=False) or [(OUTPUT_CHANGES_ONLY, "dim")]
+
+    return label, _joined(head, rest)
 
 
 def _from_tree(node: ot.Node, outputs: bool = False) -> Node:
@@ -201,22 +226,30 @@ def _group_node(top: Group, crowded: Crowded) -> Node:
         changes = tuple(c for b in top.buckets for c in b.changes)
         outputs = tuple(o for b in top.buckets for o in b.outputs)
 
+        label, hidden = _labels(name, top.counts)
+
         return Node(
-            label=_joined(name, _counts(top.counts)),
+            label=label,
+            hidden_label=hidden,
             children=_content(changes, outputs, crowded[top.label], True),
         )
 
     action = top.buckets[0].action
+    label, hidden = _labels([(action.value, ACTION_STYLES[action])], top.counts)
 
     return Node(
-        label=_joined([(action.value, ACTION_STYLES[action])], _counts(top.counts)),
+        label=label,
+        hidden_label=hidden,
         children=tuple(_bucket_node(b, crowded) for b in top.buckets),
     )
 
 
 def _bucket_node(bucket: Bucket, crowded: Crowded) -> Node:
+    label, hidden = _labels([(printable(bucket.config), "bold")], bucket.counts)
+
     return Node(
-        label=_joined([(printable(bucket.config), "bold")], _counts(bucket.counts)),
+        label=label,
+        hidden_label=hidden,
         children=_content(
             bucket.changes, bucket.outputs, crowded[bucket.config], False
         ),
@@ -316,6 +349,9 @@ def make_app(
             self.outputs = shown
             # The ids of the nodes whose children are in the widget.
             self.filled: set[int] = set()
+            # The outline nodes, by id, that were open when the o key hid
+            # them, to open again when it shows them.
+            self.reopen: set[int] = set()
             # The node a click chain began on, and whether it was open then.
             self.pressed: tuple[TreeNode[Node] | None, bool] = (None, False)
 
@@ -336,11 +372,18 @@ def make_app(
             return Text.assemble((NO_MARK, base_style), label)
 
         def _add(self, parent: TreeNode[Node], node: Node) -> None:
-            if node.shown(self.outputs):
-                parent.add(text(node.label), data=node)
+            label = text(node.label_for(self.outputs))
 
-            else:
-                parent.add_leaf(text(node.label), data=node)
+            if not node.shown(self.outputs):
+                parent.add_leaf(label, data=node)
+                return
+
+            added = parent.add(label, data=node)
+
+            if id(node) in self.reopen:
+                self.reopen.discard(id(node))
+                self.fill(added)
+                added.expand()
 
         def fill(self, branch: TreeNode[Node]) -> None:
             """Add ``branch``'s children to the widget, once."""
@@ -391,9 +434,13 @@ def make_app(
 
         def show_outputs(self, shown: bool) -> None:
             """Add or remove every ``output changes`` branch, in place, so
-            the rest of the tree keeps its folds."""
+            the rest of the tree keeps its folds, and recount the lines
+            that count them."""
             self.outputs = shown
             self._outputs(self.root)
+            # A relabelled line only repaints; Tree has no public way to
+            # remeasure its scroll width, which this rebuild does.
+            self._invalidate()
 
         def _outputs(self, branch: TreeNode[Node]) -> None:
             for child in list(branch.children):
@@ -410,9 +457,21 @@ def make_app(
 
                     if not self.outputs:
                         for node in there:
+                            self._remember(node)
                             node.remove()
 
+                if data is not None and data.hidden_label is not None:
+                    child.set_label(text(data.label_for(self.outputs)))
+
                 self._outputs(child)
+
+        def _remember(self, branch: TreeNode[Node]) -> None:
+            """Note which of ``branch`` and the nodes below it are open."""
+            if branch.is_expanded and branch.data is not None:
+                self.reopen.add(id(branch.data))
+
+            for child in branch.children:
+                self._remember(child)
 
     # Defined here so the classes, and Textual with them, exist on demand.
     class PlanApp(App[int]):

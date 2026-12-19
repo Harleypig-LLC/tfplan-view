@@ -1,0 +1,9 @@
+┌──────────────┬────────┬──────┬────────────────┬────────┐
+│ CONFIG       │ ACTION │ TYPE │ ADDRESS        │ DETAIL │
+├──────────────┼────────┼──────┼────────────────┼────────┤
+│ outputs_only │ create │      │ output.added   │        │
+│ outputs_only │ update │      │ output.changed │        │
+│ outputs_only │ delete │      │ output.removed │        │
+└──────────────┴────────┴──────┴────────────────┴────────┘
+
+Summary: 0 failed; 1 with changes (outputs=3); 0 no change

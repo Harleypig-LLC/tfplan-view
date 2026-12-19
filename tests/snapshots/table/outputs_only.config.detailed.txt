@@ -1,0 +1,13 @@
+┌──────────────┬────────┬──────┬────────────────┬────────┐
+│ CONFIG       │ ACTION │ TYPE │ ADDRESS        │ DETAIL │
+├──────────────┼────────┼──────┼────────────────┼────────┤
+│ outputs_only │ create │      │ output.added   │        │
+│   "here"                                               │
+├──────────────┬────────┬──────┬────────────────┬────────┤
+│ outputs_only │ update │      │ output.changed │        │
+│   "new"                                                │
+├──────────────┬────────┬──────┬────────────────┬────────┤
+│ outputs_only │ delete │      │ output.removed │        │
+└──────────────┴────────┴──────┴────────────────┴────────┘
+
+Summary: 0 failed; 1 with changes (outputs=3); 0 no change

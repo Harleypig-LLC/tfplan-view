@@ -49,6 +49,9 @@ GroupBy = Literal["config", "action"]
 # The state a config that planned with nothing to apply is shown in.
 NO_CHANGE = "no change"
 
+# What a line whose only changes are outputs reads while outputs are hidden.
+OUTPUT_CHANGES_ONLY = "output changes only"
+
 # The order actions are listed in, under a config and at the top level.
 ACTION_ORDER: tuple[Action, ...] = (
     Action.CREATE,
@@ -214,8 +217,9 @@ class Counts(_Frozen):
     def total(self) -> int:
         return sum(self.resources.values()) + self.outputs
 
-    def tokens(self) -> list[tuple[Action | None, str]]:
-        """Each non-zero count as ``(action, text)``; outputs carry None."""
+    def tokens(self, outputs: bool = True) -> list[tuple[Action | None, str]]:
+        """Each non-zero count as ``(action, text)``; outputs carry None,
+        and ``outputs`` false leaves them out."""
         out: list[tuple[Action | None, str]] = []
 
         for action in ACTION_ORDER:
@@ -227,7 +231,7 @@ class Counts(_Frozen):
             symbol = COUNT_SYMBOLS.get(action)
             out.append((action, f"{symbol}{n}" if symbol else f"{action}={n}"))
 
-        if self.outputs:
+        if outputs and self.outputs:
             out.append((None, f"outputs={self.outputs}"))
 
         return out

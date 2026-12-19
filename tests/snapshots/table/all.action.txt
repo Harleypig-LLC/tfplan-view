@@ -62,6 +62,7 @@
 │                 │         │                │ .data          │                │
 │ ordinary        │ create  │                │ output.hosts   │                │
 │ ordinary        │ create  │                │ output.modules │                │
+│ outputs_only    │ create  │                │ output.added   │                │
 │ sensitive       │ create  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .created       │                │
 │ whole_marks     │ create  │ terraform_data │ terraform_data │                │
@@ -103,6 +104,7 @@
 │                 │         │                │ le"].          │                │
 │                 │         │                │ terraform_data │                │
 │                 │         │                │ .instance      │                │
+│ outputs_only    │ update  │                │ output.changed │                │
 │ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
 │ s               │         │                │ .users["all"]  │                │
 │ password_change │ update  │ terraform_data │ terraform_data │ input, output  │
@@ -150,6 +152,7 @@
 │                 │         │                │ .destroyed     │                │
 │ modules         │ delete  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .worker[2]     │                │
+│ outputs_only    │ delete  │                │ output.removed │                │
 │ sensitive       │ delete  │ terraform_data │ terraform_data │                │
 │                 │         │                │ .destroyed     │                │
 │ every_action    │ move    │ terraform_data │ terraform_data │ (from          │
@@ -162,5 +165,5 @@
 └─────────────────┴─────────┴────────────────┴────────────────┴────────────────┘
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

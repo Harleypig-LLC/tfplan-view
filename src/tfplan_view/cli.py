@@ -77,8 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--outputs",
         action="store_true",
-        help="show output changes in the tree; without it they are only "
-        "counted (outputs=N); the table always shows them, and "
+        help="show output changes in the tree; without it they are counted "
+        "on the summary line only (outputs=N); the table always shows them, and "
         "--interactive starts with them shown only when it is given (its "
         "o key toggles them)",
     )

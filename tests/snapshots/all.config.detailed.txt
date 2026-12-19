@@ -152,6 +152,11 @@ ordinary  +3 outputs=2
         └── -
             ├── a.example
             └── b.example
+outputs_only  outputs=3
+└── output changes
+    ├── added = here  (create)
+    ├── changed = old → new  (update)
+    └── removed  (delete)
 password_changes  ~4
 └── terraform_data.users
     ├── all  (update)
@@ -237,5 +242,5 @@ broken  FAILED: did not plan
 no_changes  no change
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

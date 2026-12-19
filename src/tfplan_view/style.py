@@ -50,10 +50,10 @@ class Style:
     def action(self, action: Action, text: str | None = None) -> str:
         return self(action.value if text is None else text, ACTION_COLOURS[action])
 
-    def counts(self, counts: Counts) -> str:
+    def counts(self, counts: Counts, outputs: bool = True) -> str:
         return " ".join(
             self(text, ACTION_COLOURS[action] if action else None)
-            for action, text in counts.tokens()
+            for action, text in counts.tokens(outputs)
         )
 
     def summary(

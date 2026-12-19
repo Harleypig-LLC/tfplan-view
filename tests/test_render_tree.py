@@ -181,7 +181,7 @@ def test_render_tree_leaves_outputs_out_unless_asked():
 
 
 SENSITIVE_DEFAULT = """\
-s  +1 ~3 -1 outputs=1
+s  +1 ~3 -1
 ├── terraform_data.created  (create)
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
@@ -198,16 +198,44 @@ def test_the_default_tree_of_a_plan_that_changes_an_output():
     assert render([plan], outputs=False) == SENSITIVE_DEFAULT
 
 
+# --- the outputs count follows the outputs it counts (#74) ----------------
+
+OUTPUTS_COUNT = re.compile(r"\boutputs=\d+")
+
+
+def counted_lines(output: str) -> list[str]:
+    """The lines above the summary that carry an ``outputs=N`` count."""
+    tree = output.rstrip("\n").rpartition("\n\n")[0]
+
+    return [ln for ln in tree.splitlines() if OUTPUTS_COUNT.search(ln)]
+
+
+@pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
+@pytest.mark.parametrize("group", GROUPS)
+@pytest.mark.parametrize("name", OUTPUT_CASES)
+def test_only_the_summary_counts_hidden_outputs(name, group, detailed):
+    # Red if a config, action or bucket line still counts hidden outputs,
+    # or if the summary stops counting them.
+    configs = configs_for(name, "plans")
+    hidden = render(configs, group, detailed, outputs=False)
+    shown = render(configs, group, detailed, outputs=True)
+
+    assert counted_lines(shown), "the shown tree counts the outputs"
+    assert counted_lines(hidden) == []
+    assert OUTPUTS_COUNT.search(summary_text(hidden))
+    assert summary_text(hidden) == summary_text(shown)
+
+
 @pytest.mark.parametrize("outputs", [False, True], ids=["default", "outputs"])
 @pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
 @pytest.mark.parametrize("group", GROUPS)
-def test_the_outputs_count_is_shown_either_way(group, detailed, outputs):
+def test_the_outputs_count_follows_the_flag(group, detailed, outputs):
     output = render([load("sensitive")], group, detailed, outputs=outputs)
     # Under action grouping the config appears once per action, and the
     # output's count is on the one under its own action.
     config_lines = [ln for ln in output.splitlines() if "sensitive  " in ln]
 
-    assert any(ln.endswith(" outputs=1") for ln in config_lines)
+    assert any(ln.endswith(" outputs=1") for ln in config_lines) == outputs
     assert "outputs=1)" in summary_text(output)
 
 
@@ -221,23 +249,81 @@ def only_an_output() -> ConfigPlan:
 
 @pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
 def test_a_plan_changing_only_an_output_reads_as_changed_not_clean(detailed):
+    # Red if the line goes bare, or still counts the hidden output.
     output = render([only_an_output()], "config", detailed, outputs=False)
 
     assert output == (
-        "s  outputs=1\n\nSummary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
+        "s  output changes only\n"
+        "\n"
+        "Summary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
     )
 
 
 @pytest.mark.parametrize("detailed", DETAIL, ids=["compact", "detailed"])
 def test_a_plan_changing_only_an_output_under_action_grouping(detailed):
+    # Red if the action or the bucket line goes bare, or is dropped.
     output = render([only_an_output()], "action", detailed, outputs=False)
 
     assert output == (
-        "update  outputs=1\n"
-        "└── s  outputs=1\n"
+        "update  output changes only\n"
+        "└── s  output changes only\n"
         "\n"
         "Summary: 0 failed; 1 with changes (outputs=1); 0 no change\n"
     )
+
+
+OUTPUTS_ONLY_HIDDEN = {
+    "config": "outputs_only  output changes only\n",
+    "action": (
+        "create  output changes only\n"
+        "└── outputs_only  output changes only\n"
+        "update  output changes only\n"
+        "└── outputs_only  output changes only\n"
+        "delete  output changes only\n"
+        "└── outputs_only  output changes only\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_real_plan_changing_only_outputs(group, tool):
+    # The outputs_only fixture: one output each created, updated and
+    # deleted, beside a resource and an output that do not change. Red if
+    # an output-only config, action or bucket line counts hidden outputs,
+    # goes bare, or is dropped.
+    configs = [load("outputs_only", tool)]
+    summary = "\nSummary: 0 failed; 1 with changes (outputs=3); 0 no change\n"
+    hidden = render(configs, group, outputs=False)
+    shown = render(configs, group, outputs=True)
+
+    assert hidden == OUTPUTS_ONLY_HIDDEN[group] + summary
+    assert shown.splitlines()[0] == (
+        "outputs_only  outputs=3" if group == "config" else "create  outputs=1"
+    )
+    assert "output changes only" not in shown
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_output_changes_only_is_dimmed_as_no_change_is(group):
+    # Red if the note takes the counts' plain style.
+    output = render([only_an_output()], group, color=True, outputs=False)
+    # The config line, or the action line and its bucket line.
+    lines = 1 if group == "config" else 2
+
+    assert output.count("\x1b[2moutput changes only\x1b[0m") == lines
+    assert output.count("output changes only") == lines
+
+
+def test_a_line_with_resources_and_outputs_keeps_its_resource_counts():
+    # Red if the note replaces counts that are still there to show.
+    # The update group holds the output beside three resource updates.
+    output = render([named("sensitive", "s")], "action", outputs=False)
+    lines = output.splitlines()
+    at = lines.index("update  ~3")
+
+    assert "output changes only" not in output
+    assert lines[at + 1] == "└── s  ~3"
 
 
 # --- output changes set apart from the resource changes (#66) --------------
@@ -377,7 +463,11 @@ def test_output_changes_alone_get_no_spacer(group):
         )
 
     else:
-        assert lines[2] == "    └── output changes"
+        assert lines[:3] == [
+            "update  outputs=1",
+            "└── s  outputs=1",
+            "    └── output changes",
+        ]
 
 
 def test_a_module_called_outputs_is_not_the_output_changes():

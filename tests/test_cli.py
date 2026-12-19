@@ -225,7 +225,7 @@ def test_valid_input_renders_the_tree_and_exits_0(capsys):
 
     assert status == EXIT_OK
     assert err == ""
-    assert out.startswith("empty_unknown  +3 ~2 outputs=2\n")
+    assert out.startswith("empty_unknown  +3 ~2\n")
     assert out.endswith("; 1 no change (no_changes)\n")
     assert "Summary: 1 failed (broken);" in out
 
@@ -247,16 +247,25 @@ def test_help_documents_outputs(capsys):
     text = " ".join(out.split())
 
     assert "--outputs show output changes in the tree" in text
-    assert "counted (outputs=N)" in text
+    assert "counted on the summary line only (outputs=N)" in text
 
 
 def test_the_tree_leaves_outputs_out_by_default(capsys):
     status, out, _ = run(capsys, f"s={FIXTURE_PLANS}/sensitive.json")
 
     assert status == EXIT_OK
-    assert out.startswith("s  +1 ~3 -1 outputs=1\n")
+    assert out.startswith("s  +1 ~3 -1\n")
     assert "output changes" not in out
     assert "secret_out" not in out
+    assert "(+1 ~3 -1 outputs=1)" in out
+
+
+def test_the_outputs_flag_puts_the_count_on_the_config_line(capsys):
+    # Red if --outputs stops reaching the line counts.
+    status, out, _ = run(capsys, "--outputs", f"s={FIXTURE_PLANS}/sensitive.json")
+
+    assert status == EXIT_OK
+    assert out.startswith("s  +1 ~3 -1 outputs=1\n")
     assert "(+1 ~3 -1 outputs=1)" in out
 
 

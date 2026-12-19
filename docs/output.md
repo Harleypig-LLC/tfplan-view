@@ -24,7 +24,7 @@ m  +5 ~1 -1
 │       ├── firewall  (create)
 │       └── instance  (create)
 └── terraform_data.worker  (delete)
-s  +1 ~3 -1 outputs=1
+s  +1 ~3 -1
 ├── terraform_data.created  (create)
 ├── terraform_data.destroyed  (delete)
 ├── terraform_data.in_list  (update)
@@ -40,8 +40,8 @@ Summary: 1 failed (broken); 2 with changes (+6 ~4 -2 outputs=1);
 Configs with changes come first, in the order they were given; the failed and
 no-change ones follow together, by name. Each config line carries its counts:
 `+` create, `~` update, `-/+` replace, `-` delete, then `move=`, `import=`,
-`forget=`, `other=` and `outputs=`, leaving out zeros. Under it is the object
-its addresses make:
+`forget=`, `other=` and, while output changes are shown, `outputs=`, leaving
+out zeros. Under it is the object its addresses make:
 
 - **`module.` goes.**
   `module.hosts["b.example"].module.boot_disk.terraform_data.this` is the
@@ -62,9 +62,10 @@ its addresses make:
   `forgets old`, `importing`, `from <old address>` for a move, `deposed
   <id>`, and an `other` change's own actions. `no-op` and `read` changes
   are left out.
-- **Outputs** are counted on the config line (`outputs=1` above) and
-  left out of the tree. `--outputs` puts them last, by name, under a
-  node labelled `output changes` and dimmed where colour is on. A module
+- **Outputs** are left out of the tree and counted on the summary line
+  (`outputs=1` above). `--outputs` puts them last, by name, under a
+  node labelled `output changes` and dimmed where colour is on, and
+  counts them on the config and action lines above it. A module
   call's name cannot hold a space, so the label can never be a module's.
   Where resource changes sit above the node, a line holding only the
   connector sets the node apart. Both show in the tree that
@@ -80,6 +81,17 @@ its addresses make:
   │
   └── output changes
       └── secret_out  (update)
+  ```
+
+  Without `--outputs`, a line whose only changes are outputs reads
+  `output changes only`, dimmed like `no change`, and the config still
+  counts among those with changes, as
+  `tfplan-view --width 80 outs=outputs_only.json` prints:
+
+  ```text
+  outs  output changes only
+
+  Summary: 0 failed; 1 with changes (outputs=3); 0 no change
   ```
 
   An output says how a config's results changed rather than what

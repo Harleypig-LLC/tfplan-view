@@ -1,4 +1,4 @@
-create  +18 outputs=5
+create  +18 outputs=6
 ├── empty_unknown  +3 outputs=2
 │   ├── local_file.empty_content
 │   │   ├── directory_permission = 0777
@@ -72,6 +72,9 @@ create  +18 outputs=5
 │           └── -
 │               ├── a.example
 │               └── b.example
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── added = here
 ├── sensitive  +1
 │   └── terraform_data.created
 │       └── input
@@ -102,7 +105,7 @@ create  +18 outputs=5
     │
     └── output changes
         └── server_configs = <masked new data>
-update  ~15 outputs=1
+update  ~15 outputs=2
 ├── empty_unknown  ~2
 │   ├── terraform_data.becomes_unknown
 │   │   ├── input = known-before → (known after apply)
@@ -150,6 +153,9 @@ update  ~15 outputs=1
 │           │   └── tags
 │           │       └── db  (added)
 │           └── output = (known after apply)  (was set)
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── changed = old → new
 ├── password_changes  ~4
 │   └── terraform_data.users
 │       ├── all
@@ -229,12 +235,15 @@ replace  -/+4
         ├── id = AAAAAAAA → (known after apply)
         └── keepers  (added, forces replacement)
             └── k = v
-delete  -3
+delete  -3 outputs=1
 ├── every_action  -1
 │   └── terraform_data.destroyed
 ├── modules  -1
 │   └── terraform_data.worker
 │       └── -
+├── outputs_only  outputs=1
+│   └── output changes
+│       └── removed
 └── sensitive  -1
     └── terraform_data.destroyed
 move  move=1
@@ -257,5 +266,5 @@ forget  forget=1
     └── terraform_data.forgotten
 
 Summary: 1 failed (broken);
-         10 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=6);
+         11 with changes (+18 ~15 -/+4 -3 move=1 import=1 forget=1 outputs=9);
          1 no change (no_changes)

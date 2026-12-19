@@ -101,6 +101,11 @@ def test_counts_include_outputs_separately():
     )
 
     assert Counts.of([change()], [output]).text() == "+1 outputs=1"
+    # Red if the flag is ignored, or drops a resource count with the outputs.
+    assert Counts.of([change()], [output]).tokens(outputs=False) == [
+        (Action.CREATE, "+1")
+    ]
+    assert Counts.of([], [output]).tokens(outputs=False) == []
 
 
 def test_counts_add():

@@ -88,6 +88,10 @@ def output_only() -> ConfigPlan:
 SPACER = re.compile(r"^[│ ]+$")
 
 
+def plain(label) -> str:
+    return "".join(text for text, _ in label)
+
+
 def printed(configs, group, outputs=True) -> list[str]:
     """The printed tree's lines with ``--detailed``, glyphs and spacer lines
     stripped."""
@@ -111,7 +115,7 @@ def test_outline_reads_as_the_printed_detailed_tree(group, outputs):
     # object_tree: the old path tree quoted keys, drew no labels and no diffs.
     configs = every_case()
     nodes = tui.outline(configs, group=group)
-    labels = [node.plain for node in tui.walk(nodes, outputs)]
+    labels = [plain(node.label_for(outputs)) for node in tui.walk(nodes, outputs)]
 
     assert len(labels) > 100
     assert labels == printed(configs, group, outputs)
@@ -582,6 +586,196 @@ def test_a_config_changing_only_outputs_opens_once_they_are_shown():
     assert below == ["output changes"]
 
 
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_an_output_only_line_has_a_note_for_while_outputs_are_hidden(group):
+    # Red if the hidden label still counts the outputs, or is not dim.
+    top = tui.outline([output_only()], group=group)[0]
+    lines = [top] if group == "config" else [top, top.children[0]]
+
+    for node in lines:
+        assert node.plain.endswith("  outputs=1")
+        assert node.hidden_label is not None
+        assert node.hidden_label[-1] == (tui.OUTPUT_CHANGES_ONLY, "dim")
+
+
+def test_a_line_without_output_changes_has_one_label():
+    # Red if every line gets a second label whether it counts outputs or not.
+    plan = sensitive().model_copy(update={"outputs": ()})
+    nodes = tui.outline([plan], group="action")
+
+    assert all(n.hidden_label is None for n in tui.walk(nodes, True))
+
+
+@needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("outputs", [False, True])
+def test_the_line_counts_follow_the_o_key(group, outputs):
+    # Red if the labels are drawn once and not redrawn on the toggle, or
+    # if --outputs does not set the starting labels.
+    app = tui.make_app([output_only(), sensitive()], group=group, outputs=outputs)
+
+    def counted() -> list[str]:
+        # The config lines, or the action lines and their bucket lines.
+        tops = list(app.current_tree.root.children)
+        below = [c for t in tops for c in t.children] if group == "action" else []
+
+        return [n.label.plain for n in [*tops, *below]]
+
+    async def steps(pilot):
+        await expand_all(pilot)
+        first, before = counted(), labels(app)
+        await pilot.press("o")
+        await pilot.pause()
+        second = counted()
+        await pilot.press("o")
+        await pilot.pause()
+        return first, second, counted(), before, labels(app)
+
+    first, second, third, before, after = run(app, steps)
+    shown, hidden = (first, second) if outputs else (second, first)
+
+    assert any(ln.endswith(" outputs=1") for ln in shown)
+    assert not [ln for ln in hidden if "outputs=" in ln]
+    assert any(ln.endswith("  output changes only") for ln in hidden)
+    assert not [ln for ln in shown if "output changes only" in ln]
+    assert third == first
+    # Every node, the output changes open beneath them included (#75).
+    assert after == before
+
+
+@pytest.mark.parametrize("group", ["config", "action"])
+def test_a_real_plan_changing_only_outputs_reads_the_note(group):
+    # The outputs_only fixture. Red if its lines keep their outputs=N count
+    # with the outputs hidden, or lose it with them shown.
+    plan = load_config(Source("outputs_only", FIXTURES / "outputs_only.json"))
+    tops = tui.outline([plan], group=group)
+    lines = (
+        [*tops, *(c for t in tops for c in t.children)] if group == "action" else tops
+    )
+
+    hidden = [plain(n.label_for(False)) for n in lines]
+    shown = [plain(n.label_for(True)) for n in lines]
+
+    if group == "config":
+        assert hidden == ["outputs_only  output changes only"]
+        assert shown == ["outputs_only  outputs=3"]
+
+    else:
+        assert hidden == [
+            "create  output changes only",
+            "update  output changes only",
+            "delete  output changes only",
+            *["outputs_only  output changes only"] * 3,
+        ]
+        assert shown == [
+            "create  outputs=1",
+            "update  outputs=1",
+            "delete  outputs=1",
+            *["outputs_only  outputs=1"] * 3,
+        ]
+
+
+@needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("outputs", [False, True])
+def test_the_scroll_width_follows_the_labels_o_changes(group, outputs):
+    # Red if the tree keeps the width it had before o relabelled its
+    # collapsed lines, which leaves a longer line's end out of reach.
+    plan = load_config(Source("outputs_only", FIXTURES / "outputs_only.json"))
+
+    def width(shown, press):
+        app = tui.make_app([plan], group=group, outputs=shown)
+
+        async def main():
+            # Narrower than the longer labels, so the width is the scroll's.
+            async with app.run_test(size=(30, 12)) as pilot:
+                await pilot.pause()
+
+                if press:
+                    await pilot.press("o")
+                    await pilot.pause()
+
+                return app.current_tree.virtual_size.width
+
+        return asyncio.run(main())
+
+    assert width(outputs, press=True) == width(not outputs, press=False)
+    assert width(True, press=False) != width(False, press=False)
+
+
+@needs_textual
+def test_the_app_summary_counts_outputs_either_way():
+    # Red if the summary bar follows the o key too.
+    app = tui.make_app([output_only()], group="config")
+
+    async def steps(pilot):
+        before = status(app)
+        await pilot.press("o")
+        await pilot.pause()
+        return before, status(app)
+
+    before, after = run(app, steps)
+
+    assert "outputs=1" in before
+    assert after == before
+
+
+def ordinary() -> ConfigPlan:
+    return load_config(Source("o", FIXTURES / "ordinary.json"))
+
+
+def child(node, prefix):
+    return next(n for n in node.children if n.label.plain.startswith(prefix))
+
+
+@needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("opened", ["none", "branch", "inner"])
+def test_o_twice_keeps_the_output_changes_folds(group, opened):
+    # Red if the branch, or an output open beneath it, comes back closed
+    # after o hides and shows it, or a closed one comes back open.
+    app = tui.make_app([ordinary()], group=group, outputs=True)
+
+    def config():
+        top = app.current_tree.root.children[0]
+
+        return top if group == "config" else child(top, "o ")
+
+    async def steps(pilot):
+        if group == "action":
+            app.current_tree.root.children[0].expand()
+            await pilot.pause()
+
+        config().expand()
+        await pilot.pause()
+
+        if opened != "none":
+            child(config(), OUTPUT_CHANGES).expand()
+            await pilot.pause()
+
+        if opened == "inner":
+            child(child(config(), OUTPUT_CHANGES), "modules").expand()
+            await pilot.pause()
+
+        await pilot.press("o")
+        await pilot.press("o")
+        await pilot.pause()
+        branch = child(config(), OUTPUT_CHANGES)
+        inner = branch.children and child(branch, "modules")
+
+        return (
+            branch.is_expanded,
+            bool(inner) and inner.is_expanded,
+            bool(inner) and any(c.is_expanded for c in inner.children),
+        )
+
+    branch, inner, below = run(app, steps)
+
+    assert branch == (opened != "none")
+    assert inner == (opened == "inner")
+    assert not below
+
+
 def children_of(app, prefix):
     return [n.label.plain for n in find(app, prefix).children]
 
@@ -699,7 +893,7 @@ def test_the_summary_counts_and_is_set_apart():
 
     line, top, bottom, background, menu_background, tree_background = run(app, steps)
 
-    assert line.startswith("Summary: 1 failed; 10 with changes (")
+    assert line.startswith("Summary: 1 failed; 11 with changes (")
     assert line.endswith("; 3 with no change")
     for name in ("broken", "no_changes", "quiet_a"):
         assert name not in line
