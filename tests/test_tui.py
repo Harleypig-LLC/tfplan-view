@@ -676,6 +676,34 @@ def test_a_real_plan_changing_only_outputs_reads_the_note(group):
 
 
 @needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("outputs", [False, True])
+def test_the_scroll_width_follows_the_labels_o_changes(group, outputs):
+    # Red if the tree keeps the width it had before o relabelled its
+    # collapsed lines, which leaves a longer line's end out of reach.
+    plan = load_config(Source("outputs_only", FIXTURES / "outputs_only.json"))
+
+    def width(shown, press):
+        app = tui.make_app([plan], group=group, outputs=shown)
+
+        async def main():
+            # Narrower than the longer labels, so the width is the scroll's.
+            async with app.run_test(size=(30, 12)) as pilot:
+                await pilot.pause()
+
+                if press:
+                    await pilot.press("o")
+                    await pilot.pause()
+
+                return app.current_tree.virtual_size.width
+
+        return asyncio.run(main())
+
+    assert width(outputs, press=True) == width(not outputs, press=False)
+    assert width(True, press=False) != width(False, press=False)
+
+
+@needs_textual
 def test_the_app_summary_counts_outputs_either_way():
     # Red if the summary bar follows the o key too.
     app = tui.make_app([output_only()], group="config")

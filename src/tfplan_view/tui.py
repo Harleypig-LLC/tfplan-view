@@ -438,6 +438,9 @@ def make_app(
             that count them."""
             self.outputs = shown
             self._outputs(self.root)
+            # A relabelled line only repaints; Tree has no public way to
+            # remeasure its scroll width, which this rebuild does.
+            self._invalidate()
 
         def _outputs(self, branch: TreeNode[Node]) -> None:
             for child in list(branch.children):
