@@ -52,9 +52,15 @@ Each grouping keeps its own folds and cursor. The other grouping is built
 the first time you switch to it and kept from then on, so switching back
 brings back the first grouping as you left it. `o` adds or removes the
 `output changes` branches in place, with the `outputs=N` counts on the
-config and action lines above them, so the folds and the cursor stay as
-they were. While the outputs are hidden, a line whose only changes are
-outputs reads `output changes only`, dimmed like `no change`.
+config and action lines above them, and every fold is kept, inside those
+branches too: a branch that was open when `o` hid it comes back open,
+with whatever was open beneath it, and one that was closed comes back
+closed. The cursor stays where it is, unless it was on one of those
+branches or inside one as `o` hid it; then it moves to a line still
+showing, and stays there when the branch comes back.
+
+While the outputs are hidden, a line whose only changes are outputs
+reads `output changes only`, dimmed like `no change`.
 
 A line wider than the window is not wrapped. The tree scrolls sideways
 instead, with the scroll bar along its bottom edge or the mouse wheel

@@ -50,6 +50,10 @@ EXAMPLES = {
         "tfplan-view --width 80 --outputs s=sensitive.json",
         compare="head",
     ),
+    "output-tree-outputs-only": Example(
+        "docs/output.md",
+        "tfplan-view --width 80 outs=outputs_only.json",
+    ),
     "output-tree-detailed": Example(
         "docs/output.md",
         "tfplan-view --width 80 --detailed m=modules.json",

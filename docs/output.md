@@ -85,7 +85,14 @@ out zeros. Under it is the object its addresses make:
 
   Without `--outputs`, a line whose only changes are outputs reads
   `output changes only`, dimmed like `no change`, and the config still
-  counts among those with changes.
+  counts among those with changes, as
+  `tfplan-view --width 80 outs=outputs_only.json` prints:
+
+  ```text
+  outs  output changes only
+
+  Summary: 0 failed; 1 with changes (outputs=3); 0 no change
+  ```
 
   An output says how a config's results changed rather than what
   infrastructure changes, but another config reading it through remote
