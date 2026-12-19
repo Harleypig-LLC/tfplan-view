@@ -623,15 +623,15 @@ def test_the_line_counts_follow_the_o_key(group, outputs):
 
     async def steps(pilot):
         await expand_all(pilot)
-        first = counted()
+        first, before = counted(), labels(app)
         await pilot.press("o")
         await pilot.pause()
         second = counted()
         await pilot.press("o")
         await pilot.pause()
-        return first, second, counted()
+        return first, second, counted(), before, labels(app)
 
-    first, second, third = run(app, steps)
+    first, second, third, before, after = run(app, steps)
     shown, hidden = (first, second) if outputs else (second, first)
 
     assert any(ln.endswith(" outputs=1") for ln in shown)
@@ -639,6 +639,8 @@ def test_the_line_counts_follow_the_o_key(group, outputs):
     assert any(ln.endswith("  output changes only") for ln in hidden)
     assert not [ln for ln in shown if "output changes only" in ln]
     assert third == first
+    # Every node, the output changes open beneath them included (#75).
+    assert after == before
 
 
 @needs_textual
@@ -656,6 +658,62 @@ def test_the_app_summary_counts_outputs_either_way():
 
     assert "outputs=1" in before
     assert after == before
+
+
+def ordinary() -> ConfigPlan:
+    return load_config(Source("o", FIXTURES / "ordinary.json"))
+
+
+def child(node, prefix):
+    return next(n for n in node.children if n.label.plain.startswith(prefix))
+
+
+@needs_textual
+@pytest.mark.parametrize("group", ["config", "action"])
+@pytest.mark.parametrize("opened", ["none", "branch", "inner"])
+def test_o_twice_keeps_the_output_changes_folds(group, opened):
+    # Red if the branch, or an output open beneath it, comes back closed
+    # after o hides and shows it, or a closed one comes back open.
+    app = tui.make_app([ordinary()], group=group, outputs=True)
+
+    def config():
+        top = app.current_tree.root.children[0]
+
+        return top if group == "config" else child(top, "o ")
+
+    async def steps(pilot):
+        if group == "action":
+            app.current_tree.root.children[0].expand()
+            await pilot.pause()
+
+        config().expand()
+        await pilot.pause()
+
+        if opened != "none":
+            child(config(), OUTPUT_CHANGES).expand()
+            await pilot.pause()
+
+        if opened == "inner":
+            child(child(config(), OUTPUT_CHANGES), "modules").expand()
+            await pilot.pause()
+
+        await pilot.press("o")
+        await pilot.press("o")
+        await pilot.pause()
+        branch = child(config(), OUTPUT_CHANGES)
+        inner = branch.children and child(branch, "modules")
+
+        return (
+            branch.is_expanded,
+            bool(inner) and inner.is_expanded,
+            bool(inner) and any(c.is_expanded for c in inner.children),
+        )
+
+    branch, inner, below = run(app, steps)
+
+    assert branch == (opened != "none")
+    assert inner == (opened == "inner")
+    assert not below
 
 
 def children_of(app, prefix):

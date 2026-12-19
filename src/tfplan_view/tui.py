@@ -349,6 +349,9 @@ def make_app(
             self.outputs = shown
             # The ids of the nodes whose children are in the widget.
             self.filled: set[int] = set()
+            # The outline nodes, by id, that were open when the o key hid
+            # them, to open again when it shows them.
+            self.reopen: set[int] = set()
             # The node a click chain began on, and whether it was open then.
             self.pressed: tuple[TreeNode[Node] | None, bool] = (None, False)
 
@@ -371,11 +374,16 @@ def make_app(
         def _add(self, parent: TreeNode[Node], node: Node) -> None:
             label = text(node.label_for(self.outputs))
 
-            if node.shown(self.outputs):
-                parent.add(label, data=node)
-
-            else:
+            if not node.shown(self.outputs):
                 parent.add_leaf(label, data=node)
+                return
+
+            added = parent.add(label, data=node)
+
+            if id(node) in self.reopen:
+                self.reopen.discard(id(node))
+                self.fill(added)
+                added.expand()
 
         def fill(self, branch: TreeNode[Node]) -> None:
             """Add ``branch``'s children to the widget, once."""
@@ -446,12 +454,21 @@ def make_app(
 
                     if not self.outputs:
                         for node in there:
+                            self._remember(node)
                             node.remove()
 
                 if data is not None and data.hidden_label is not None:
                     child.set_label(text(data.label_for(self.outputs)))
 
                 self._outputs(child)
+
+        def _remember(self, branch: TreeNode[Node]) -> None:
+            """Note which of ``branch`` and the nodes below it are open."""
+            if branch.is_expanded and branch.data is not None:
+                self.reopen.add(id(branch.data))
+
+            for child in branch.children:
+                self._remember(child)
 
     # Defined here so the classes, and Textual with them, exist on demand.
     class PlanApp(App[int]):
