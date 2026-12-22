@@ -837,6 +837,55 @@ def test_o_adds_the_output_changes_closed_and_keeps_the_cursor():
 
 
 @needs_textual
+@pytest.mark.parametrize("followed", [False, True], ids=["last", "followed"])
+@pytest.mark.parametrize("where", ["on", "inside"])
+def test_o_moves_a_cursor_in_the_output_changes_to_a_line_still_showing(
+    where, followed
+):
+    # Red if hiding the branch leaves the cursor on a removed node, or on
+    # no line, or if showing it again moves the cursor off that line. With
+    # a config after the branch, the cursor can land below it, so keeping
+    # the line number rather than the node would move it back onto it.
+    configs = [sensitive(), ordinary()] if followed else [sensitive()]
+    app = tui.make_app(configs, group="config", outputs=True)
+
+    async def steps(pilot):
+        tree = app.current_tree
+        find(app, "s ").expand()
+        await pilot.pause()
+        branch = find(app, OUTPUT_CHANGES)
+
+        if where == "inside":
+            branch.expand()
+            await pilot.pause()
+
+        cursor = branch if where == "on" else branch.children[0]
+        tree.move_cursor(cursor)
+        await pilot.pause()
+        assert tree.cursor_node is cursor
+
+        await pilot.press("o")
+        await pilot.pause()
+        moved = tree.cursor_node
+        hidden = (
+            moved is not cursor,
+            moved in list(walk(tree.root)),
+            tree.get_node_at_line(tree.cursor_line) is moved,
+        )
+        await pilot.press("o")
+        await pilot.pause()
+
+        return hidden, tree.cursor_node is moved
+
+    (off, attached, on_its_line), stayed = run(app, steps)
+
+    assert off
+    assert attached
+    assert on_its_line
+    assert stayed
+
+
+@needs_textual
 def test_o_removes_the_output_changes_not_a_module_called_outputs():
     app = tui.make_app([module_named_outputs()], group="config", outputs=True)
 
@@ -1074,6 +1123,36 @@ def test_switching_the_grouping_keeps_folds_and_cursor():
     assert opened is True
     assert other is False
     assert cursor.startswith("modules")
+
+
+@needs_textual
+def test_o_and_g_twice_bring_the_output_changes_back_open():
+    # Red if the output changes branch comes back closed after o hides it,
+    # g shows the other grouping, o shows the outputs there, and g returns.
+    app = tui.make_app([sensitive()], group="config", outputs=True)
+
+    async def steps(pilot):
+        find(app, "s ").expand()
+        await pilot.pause()
+        find(app, OUTPUT_CHANGES).expand()
+        await pilot.pause()
+
+        await pilot.press("o", "g", "o", "g")
+        await pilot.pause()
+
+        branches = [
+            n
+            for n in walk(app.current_tree.root)
+            if n.label.plain.startswith(OUTPUT_CHANGES)
+        ]
+
+        return app.group, [n.is_expanded for n in branches]
+
+    group, opened = run(app, steps)
+
+    assert group == "config"
+    assert opened, "no output changes branch after o, g, o, g"
+    assert opened == [True]
 
 
 @needs_textual
