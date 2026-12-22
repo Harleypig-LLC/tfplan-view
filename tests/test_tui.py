@@ -1120,6 +1120,29 @@ def test_switching_the_grouping_keeps_folds_and_cursor():
 
 
 @needs_textual
+def test_o_and_g_twice_bring_the_output_changes_back_open():
+    # Red if the output changes branch comes back closed after o hides it,
+    # g shows the other grouping, o shows the outputs there, and g returns.
+    app = tui.make_app([sensitive()], group="config", outputs=True)
+
+    async def steps(pilot):
+        find(app, "s ").expand()
+        await pilot.pause()
+        find(app, OUTPUT_CHANGES).expand()
+        await pilot.pause()
+
+        await pilot.press("o", "g", "o", "g")
+        await pilot.pause()
+
+        return app.group, find(app, OUTPUT_CHANGES).is_expanded
+
+    group, opened = run(app, steps)
+
+    assert group == "config"
+    assert opened is True
+
+
+@needs_textual
 def test_long_labels_scroll_horizontally():
     app = tui.make_app(every_case(), group="config")
 
