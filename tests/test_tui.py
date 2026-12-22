@@ -837,11 +837,17 @@ def test_o_adds_the_output_changes_closed_and_keeps_the_cursor():
 
 
 @needs_textual
+@pytest.mark.parametrize("followed", [False, True], ids=["last", "followed"])
 @pytest.mark.parametrize("where", ["on", "inside"])
-def test_o_moves_a_cursor_in_the_output_changes_to_a_line_still_showing(where):
+def test_o_moves_a_cursor_in_the_output_changes_to_a_line_still_showing(
+    where, followed
+):
     # Red if hiding the branch leaves the cursor on a removed node, or on
-    # no line, or if showing it again moves the cursor off that line.
-    app = tui.make_app([sensitive()], group="config", outputs=True)
+    # no line, or if showing it again moves the cursor off that line. With
+    # a config after the branch, the cursor can land below it, so keeping
+    # the line number rather than the node would move it back onto it.
+    configs = [sensitive(), ordinary()] if followed else [sensitive()]
+    app = tui.make_app(configs, group="config", outputs=True)
 
     async def steps(pilot):
         tree = app.current_tree
@@ -1134,12 +1140,19 @@ def test_o_and_g_twice_bring_the_output_changes_back_open():
         await pilot.press("o", "g", "o", "g")
         await pilot.pause()
 
-        return app.group, find(app, OUTPUT_CHANGES).is_expanded
+        branches = [
+            n
+            for n in walk(app.current_tree.root)
+            if n.label.plain.startswith(OUTPUT_CHANGES)
+        ]
+
+        return app.group, [n.is_expanded for n in branches]
 
     group, opened = run(app, steps)
 
     assert group == "config"
-    assert opened is True
+    assert opened, "no output changes branch after o, g, o, g"
+    assert opened == [True]
 
 
 @needs_textual
